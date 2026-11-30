@@ -14536,3 +14536,21 @@ info: Microsoft.EntityFrameworkCore.Database.Command[20101]
       LEFT JOIN "LichSuDatVes" AS l ON d."Id" = l."DatVeId"
       WHERE d."TrangThai" = 'ChoThanhToan' AND d."HanGiuCho" <= @now
       ORDER BY d."Id", v."Id"
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[p0='?' (DbType = DateTime)], CommandType='Text', CommandTimeout='30']
+      SELECT * FROM "EmailDeliveryJobs"
+      WHERE "CompletedAt" IS NULL AND "NextAttemptAt" <= @p0
+      ORDER BY "NextAttemptAt", "Id"
+      LIMIT 1 FOR UPDATE SKIP LOCKED
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[p0='?' (DbType = DateTime)], CommandType='Text', CommandTimeout='30']
+      SELECT * FROM "EmailDeliveryJobs"
+      WHERE "CompletedAt" IS NULL AND "NextAttemptAt" <= @p0
+      ORDER BY "NextAttemptAt", "Id"
+      LIMIT 1 FOR UPDATE SKIP LOCKED
+info: Microsoft.EntityFrameworkCore.Database.Command[20101]
+      Executed DbCommand (1ms) [Parameters=[p0='?' (DbType = DateTime)], CommandType='Text', CommandTimeout='30']
+      SELECT * FROM "EmailDeliveryJobs"
+      WHERE "CompletedAt" IS NULL AND "NextAttemptAt" <= @p0
+      ORDER BY "NextAttemptAt", "Id"
+      LIMIT 1 FOR UPDATE SKIP LOCKED
