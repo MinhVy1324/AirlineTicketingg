@@ -1488,44 +1488,6 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("KhachHang");
                 });
 
-            modelBuilder.Entity("AirlineTicketing.Domain.LichSuDatVe", b =>
-                {
-                    b.HasOne("AirlineTicketing.Domain.DatVe", "DatVe")
-                        .WithMany("LichSus")
-                        .HasForeignKey("DatVeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("AirlineTicketing.Domain.Ve", "Ve")
-                        .WithMany()
-                        .HasForeignKey("VeId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.Navigation("DatVe");
-
-                    b.Navigation("Ve");
-                });
-
-            modelBuilder.Entity("AirlineTicketing.Domain.NhatKyHoatDong", b =>
-                {
-                    b.HasOne("AirlineTicketing.Domain.TaiKhoan", "TaiKhoan")
-                        .WithMany("NhatKys")
-                        .HasForeignKey("TaiKhoanId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("TaiKhoan");
-                });
-
-            modelBuilder.Entity("AirlineTicketing.Domain.TaiKhoan", b =>
-                {
-                    b.HasOne("AirlineTicketing.Domain.KhachHang", "KhachHang")
-                        .WithMany("TaiKhoans")
-                        .HasForeignKey("KhachHangId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("KhachHang");
-                });
-
             modelBuilder.Entity("AirlineTicketing.Domain.ThanhToan", b =>
                 {
                     b.HasOne("AirlineTicketing.Domain.DatVe", "DatVe")
@@ -1588,31 +1550,6 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("HanhKhach");
 
                     b.Navigation("NguoiDiKem");
-                });
-
-            modelBuilder.Entity("AirlineTicketing.Domain.YeuCauDoiHoan", b =>
-                {
-                    b.HasOne("AirlineTicketing.Domain.ChuyenBay", "ChuyenBayMoi")
-                        .WithMany("YeuCausDoiSang")
-                        .HasForeignKey("ChuyenBayMoiId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("AirlineTicketing.Domain.DatVe", "DatVe")
-                        .WithMany("YeuCaus")
-                        .HasForeignKey("DatVeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("AirlineTicketing.Domain.TaiKhoan", "NguoiXuLy")
-                        .WithMany("YeuCausXuLy")
-                        .HasForeignKey("NguoiXuLyId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("ChuyenBayMoi");
-
-                    b.Navigation("DatVe");
-
-                    b.Navigation("NguoiXuLy");
                 });
 
             modelBuilder.Entity("AirlineTicketing.Domain.YeuCauDoiHoan", b =>
