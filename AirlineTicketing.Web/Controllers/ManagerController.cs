@@ -8,11 +8,12 @@ using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.DTO;
 using AirlineTicketing.Web.Infrastructure;
-using AirlineTicketing.Web.Infrastructure.Tickets;
+using AirlineTicketing.Web.Infrastructure.Payments;
 using AirlineTicketing.Web.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using static AirlineTicketing.Web.Infrastructure.UiLanguage;
 
 namespace AirlineTicketing.Web.Controllers;
 
@@ -20,10 +21,10 @@ namespace AirlineTicketing.Web.Controllers;
 public class ManagerController(
     AppDbContext dbContext,
     DatVeBUS datVeBUS,
-    GuiVeDienTuService guiVeDienTu,
-    ILogger<ManagerController> logger) : Controller
+    TicketAfterSalesService afterSales,
+    FlightDisruptionService disruptions,
+    ThongKeBUS thongKe) : Controller
 {
-    private const string DefaultDateText = "20/11/2026";
     private const string AllText = "Tất cả";
     private const string AllAirlines = "Tất cả hãng";
     private const string AllRoutes = "Tất cả tuyến";
@@ -105,19 +106,19 @@ public class ManagerController(
         var attentionNotes = new List<string>();
         if (canceledFlights > 0)
         {
-            attentionNotes.Add($"{canceledFlights} chuyến đã hủy, cần thông báo hành khách.");
+            attentionNotes.Add(T($"{canceledFlights} chuyến đã hủy, cần thông báo hành khách.", $"{canceledFlights} flights were cancelled. Notify the affected passengers."));
         }
 
         foreach (var item in attentionFlights.Where(x => x.Remaining <= 10 && x.Flight.GioKhoiHanh > now).Take(2))
         {
-            attentionNotes.Add($"{item.Flight.SoHieu}: còn {Math.Max(0, item.Remaining)} ghế.");
+            attentionNotes.Add(T($"{item.Flight.SoHieu}: còn {Math.Max(0, item.Remaining)} ghế.", $"{item.Flight.SoHieu}: {Math.Max(0, item.Remaining)} seats remaining."));
         }
 
         foreach (var item in attentionFlights.Where(x =>
                      x.Flight.GioKhoiHanh < now
                      && x.Flight.TrangThai == TrangThaiChuyenBay.DuKien).Take(2))
         {
-            attentionNotes.Add($"{item.Flight.SoHieu}: đã qua giờ khởi hành nhưng chưa cập nhật trạng thái.");
+            attentionNotes.Add(T($"{item.Flight.SoHieu}: đã qua giờ khởi hành nhưng chưa cập nhật trạng thái.", $"{item.Flight.SoHieu}: departure time has passed and status needs an update."));
         }
 
         var rows = attentionFlights
@@ -138,71 +139,73 @@ public class ManagerController(
 
         var shift = nowVn.Hour switch
         {
-            >= 6 and < 14 => "Ca sáng · 06:00–14:00",
-            >= 14 and < 22 => "Ca chiều · 14:00–22:00",
-            _ => "Ca đêm · 22:00–06:00"
+            >= 6 and < 14 => T("Ca sáng · 06:00–14:00", "Morning shift · 06:00–14:00"),
+            >= 14 and < 22 => T("Ca chiều · 14:00–22:00", "Afternoon shift · 14:00–22:00"),
+            _ => T("Ca đêm · 22:00–06:00", "Night shift · 22:00–06:00")
         };
 
         var model = new ManagerOverviewViewModel
         {
-            Subtitle = $"{Money.LongDate(nowVn)} · Theo dõi chuyến bay, đặt chỗ và yêu cầu trong ngày.",
+            Subtitle = T($"{Money.LongDate(nowVn)} · Theo dõi chuyến bay, đặt chỗ và yêu cầu trong ngày.",
+                $"{nowVn.DayOfWeek}, {Money.Date(nowVn)} · Monitor today's flights, bookings and requests."),
             ShiftText = shift,
-            UpdatedText = $"Cập nhật lúc {nowVn:HH:mm} · Giờ Việt Nam (UTC+7)",
+            UpdatedText = T($"Cập nhật lúc {nowVn:HH:mm} · Giờ Việt Nam (UTC+7)", $"Updated at {nowVn:HH:mm} · Vietnam time (UTC+7)"),
             Kpis = new[]
             {
                 new ManagerKpi(
-                    "Chuyến bay hôm nay",
+                    T("Chuyến bay hôm nay", "Today's flights"),
                     activeFlights.Count.ToString("N0", ViCulture),
-                    $"{completedFlights} hoàn tất · {activeFlights.Count - completedFlights} chưa khởi hành" +
-                    (canceledFlights > 0 ? $" · {canceledFlights} đã hủy" : string.Empty),
+                    T($"{completedFlights} hoàn tất · {activeFlights.Count - completedFlights} chưa khởi hành", $"{completedFlights} completed · {activeFlights.Count - completedFlights} not departed") +
+                    (canceledFlights > 0 ? T($" · {canceledFlights} đã hủy", $" · {canceledFlights} cancelled") : string.Empty),
                     "info",
                     "plane"),
                 new ManagerKpi(
-                    "Đặt chỗ chờ thanh toán",
+                    T("Đặt chỗ chờ thanh toán", "Bookings awaiting payment"),
                     holds.Count.ToString("N0", ViCulture),
                     expiringSoon > 0
-                        ? $"{expiringSoon} đơn hết hạn trong 10 phút"
+                        ? T($"{expiringSoon} đơn hết hạn trong 10 phút", $"{expiringSoon} bookings expire within 10 minutes")
                         : expiredHolds > 0
-                            ? $"{expiredHolds} đơn đã quá hạn giữ chỗ"
-                            : "Chưa có đơn sắp hết hạn",
+                            ? T($"{expiredHolds} đơn đã quá hạn giữ chỗ", $"{expiredHolds} booking holds have expired")
+                            : T("Chưa có đơn sắp hết hạn", "No holds expiring soon"),
                     expiringSoon > 0 || expiredHolds > 0 ? "warning" : "success",
                     "clock"),
                 new ManagerKpi(
-                    "Tỷ lệ lấp đầy hôm nay",
+                    T("Tỷ lệ lấp đầy hôm nay", "Today's load factor"),
                     PercentText(loadFactor),
-                    $"{occupiedSeats.ToString("N0", ViCulture)} / {capacity.ToString("N0", ViCulture)} ghế đã bán hoặc đang giữ",
+                    T($"{occupiedSeats.ToString("N0", ViCulture)} / {capacity.ToString("N0", ViCulture)} ghế đã bán hoặc đang giữ",
+                        $"{occupiedSeats.ToString("N0", ViCulture)} / {capacity.ToString("N0", ViCulture)} seats sold or held"),
                     "success",
                     "users"),
                 new ManagerKpi(
-                    "Yêu cầu cần xử lý",
+                    T("Yêu cầu cần xử lý", "Requests to process"),
                     pendingRequests.ToString("N0", ViCulture),
-                    $"{pendingChanges} đổi vé · {pendingRefunds} hoàn vé",
+                    T($"{pendingChanges} đổi vé · {pendingRefunds} hoàn vé", $"{pendingChanges} changes · {pendingRefunds} refunds"),
                     pendingRequests > 0 ? "warning" : "success",
                     "inbox")
             },
             AttentionTitle = attentionNotes.Count > 0
-                ? $"{attentionNotes.Count} điểm cần chú ý trong ca trực"
-                : "Không có điểm cần chú ý trong ca trực",
+                ? T($"{attentionNotes.Count} điểm cần chú ý trong ca trực", $"{attentionNotes.Count} items need attention this shift")
+                : T("Không có điểm cần chú ý trong ca trực", "No items need attention this shift"),
             AttentionText = attentionNotes.Count > 0
                 ? string.Join(" ", attentionNotes)
-                : "Các chuyến trong ngày đang đúng lịch. Tiếp tục theo dõi đặt chỗ chờ thanh toán và yêu cầu đổi / hoàn.",
-            FlightsSubtitle = $"Lịch khai thác ngày {dayStart:dd/MM/yyyy}",
+                : T("Các chuyến trong ngày đang đúng lịch. Tiếp tục theo dõi đặt chỗ chờ thanh toán và yêu cầu đổi / hoàn.", "Today's flights are on schedule. Monitor pending payments and change or refund requests."),
+            FlightsSubtitle = T($"Lịch khai thác ngày {dayStart:dd/MM/yyyy}", $"Operations schedule for {dayStart:dd/MM/yyyy}"),
             Flights = rows,
             Workload = new[]
             {
                 new ManagerWorkloadRow(
-                    "Đổi vé chờ duyệt",
-                    $"{pendingChanges} yêu cầu",
+                    T("Đổi vé chờ duyệt", "Changes awaiting approval"),
+                    T($"{pendingChanges} yêu cầu", $"{pendingChanges} requests"),
                     changePercent,
                     pendingChanges > 0 ? "warning" : "neutral"),
                 new ManagerWorkloadRow(
-                    "Hoàn vé chờ duyệt",
-                    $"{pendingRefunds} yêu cầu",
+                    T("Hoàn vé chờ duyệt", "Refunds awaiting approval"),
+                    T($"{pendingRefunds} yêu cầu", $"{pendingRefunds} requests"),
                     refundPercent,
                     pendingRefunds > 0 ? "success" : "neutral")
             },
-            WorkloadDetailLabel = "Chờ đối soát thanh toán",
-            WorkloadDetailValue = $"{pendingTransfers} giao dịch",
+            WorkloadDetailLabel = T("Chờ đối soát thanh toán", "Payments awaiting reconciliation"),
+            WorkloadDetailValue = T($"{pendingTransfers} giao dịch", $"{pendingTransfers} transactions"),
             Holds = holds.Take(5).Select(hold => new ManagerHoldRow(
                 hold.MaDatVe,
                 hold.KhachHang.HoTen,
@@ -212,19 +215,19 @@ public class ManagerController(
             {
                 new ManagerChecklistItem(
                     pendingTransfers == 0
-                        ? "Đối soát thanh toán ca trước"
-                        : $"Đối soát thanh toán ca trước (còn {pendingTransfers} giao dịch)",
+                        ? T("Đối soát thanh toán ca trước", "Reconcile payments from the previous shift")
+                        : T($"Đối soát thanh toán ca trước (còn {pendingTransfers} giao dịch)", $"Reconcile payments from the previous shift ({pendingTransfers} remaining)"),
                     pendingTransfers == 0),
-                new ManagerChecklistItem("Kiểm tra lịch khai thác hôm nay", todayFlights.Count > 0),
+                new ManagerChecklistItem(T("Kiểm tra lịch khai thác hôm nay", "Review today's flight schedule"), todayFlights.Count > 0),
                 new ManagerChecklistItem(
                     pendingRequests == 0
-                        ? "Xử lý yêu cầu đổi / hoàn"
-                        : $"Xử lý {pendingRequests} yêu cầu đổi / hoàn",
+                        ? T("Xử lý yêu cầu đổi / hoàn", "Process change and refund requests")
+                        : T($"Xử lý {pendingRequests} yêu cầu đổi / hoàn", $"Process {pendingRequests} change or refund requests"),
                     pendingRequests == 0),
                 new ManagerChecklistItem(
                     expiredHolds == 0
-                        ? "Không còn đặt chỗ quá hạn giữ chỗ"
-                        : $"Xử lý {expiredHolds} đặt chỗ đã quá hạn giữ chỗ",
+                        ? T("Không còn đặt chỗ quá hạn giữ chỗ", "All expired booking holds are resolved")
+                        : T($"Xử lý {expiredHolds} đặt chỗ đã quá hạn giữ chỗ", $"Clear {expiredHolds} expired booking holds"),
                     expiredHolds == 0)
             }
         };
@@ -244,7 +247,7 @@ public class ManagerController(
 
         var rows = await dbContext.Ves.AsNoTracking()
             .Where(x => ids.Contains(x.ChuyenBayId)
-                && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
+                && x.SoGhe != "" && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
             .GroupBy(x => new { x.ChuyenBayId, x.TrangThai })
             .Select(group => new
             {
@@ -273,13 +276,13 @@ public class ManagerController(
         var remaining = capacity - soldSeats - heldSeats;
         var (condition, tone) = flight.TrangThai switch
         {
-            TrangThaiChuyenBay.BiHuy => ("Đã hủy", "danger"),
-            TrangThaiChuyenBay.HoanTat => ("Hoàn tất", "neutral"),
-            TrangThaiChuyenBay.DangBay => ("Đang bay", "info"),
-            _ when flight.GioKhoiHanh <= now && flight.GioHaCanh > now => ("Đang bay", "info"),
-            _ when remaining <= 0 => ("Hết chỗ", "danger"),
-            _ when remaining <= 10 => ($"Gần hết chỗ · còn {remaining}", "warning"),
-            _ => ("Đúng lịch", "success")
+            TrangThaiChuyenBay.BiHuy => (T("Đã hủy", "Cancelled"), "danger"),
+            TrangThaiChuyenBay.HoanTat => (T("Hoàn tất", "Completed"), "neutral"),
+            TrangThaiChuyenBay.DangBay => (T("Đang bay", "In flight"), "info"),
+            _ when flight.GioKhoiHanh <= now && flight.GioHaCanh > now => (T("Đang bay", "In flight"), "info"),
+            _ when remaining <= 0 => (T("Hết chỗ", "Sold out"), "danger"),
+            _ when remaining <= 10 => (T($"Gần hết chỗ · còn {remaining}", $"Almost full · {remaining} seats left"), "warning"),
+            _ => (T("Đúng lịch", "On schedule"), "success")
         };
 
         return new ManagerFlightRow(
@@ -300,13 +303,13 @@ public class ManagerController(
         var value = expires.ToOffset(Vn);
         if (value <= nowVn)
         {
-            return $"Quá hạn {value:HH:mm}";
+            return T($"Quá hạn {value:HH:mm}", $"Expired at {value:HH:mm}");
         }
 
         return value.Date == nowVn.Date
-            ? $"{value:HH:mm} hôm nay"
+            ? T($"{value:HH:mm} hôm nay", $"{value:HH:mm} today")
             : value.Date == nowVn.Date.AddDays(1)
-                ? $"{value:HH:mm} ngày mai"
+                ? T($"{value:HH:mm} ngày mai", $"{value:HH:mm} tomorrow")
                 : $"{value:dd/MM HH:mm}";
     }
 
@@ -325,9 +328,7 @@ public class ManagerController(
     {
         var date = FlightMapping.TryParseDate(ngay, out var parsedDate)
             ? parsedDate
-            : FlightMapping.TryParseDate(DefaultDateText, out var fallback)
-                ? fallback
-                : DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+            : DateOnly.FromDateTime(FlightMapping.ToVietnamTime(DateTimeOffset.UtcNow).DateTime);
         var dateText = FlightMapping.DisplayDate(date);
 
         var danhMuc = FlightServices.DanhMuc(dbContext);
@@ -355,7 +356,7 @@ public class ManagerController(
 
         var model = new ManagerSchedulesViewModel
         {
-            Subtitle = "Quản lý lịch khai thác và giá cơ bản. Không thay đổi dữ liệu danh mục nền.",
+            Subtitle = T("Quản lý lịch khai thác và giá cơ bản. Không thay đổi dữ liệu danh mục nền.", "Manage flight schedules and base fares."),
             DateValue = dateText,
             RouteValue = routeId is null
                 ? AllText
@@ -363,7 +364,7 @@ public class ManagerController(
                     ? $"{route.SanBayDi.MaSanBay} → {route.SanBayDen.MaSanBay}"
                     : AllText,
             AirlineStatusValue = string.IsNullOrWhiteSpace(trangThai) ? AllText : trangThai,
-            ListTitle = $"Lịch khai thác · {dateText}",
+            ListTitle = T($"Lịch khai thác · {dateText}", $"Flight schedule · {dateText}"),
             Rows = flights.Select(item => new ManagerScheduleRow(
                 $"{item.SoHieu} · {item.MaMayBay}",
                 $"{item.MaSanBayDi} → {item.MaSanBayDen}",
@@ -375,7 +376,7 @@ public class ManagerController(
                 item.Id == selected?.Id,
                 item.Id,
                 $"/quan-ly/lich-bay?ngay={Uri.EscapeDataString(dateText)}&chon={item.Id}")).ToArray(),
-            ResultText = $"{flights.Count} chuyến trong ngày {dateText}",
+            ResultText = T($"{flights.Count} chuyến trong ngày {dateText}", $"{flights.Count} flights on {dateText}"),
             RouteOptions = BuildRouteOptions(routes, routeId),
             StatusOptions = BuildStatusOptions(trangThai),
             EditorRouteOptions = routes.Select(item => new ManagerSelectOption(
@@ -384,7 +385,7 @@ public class ManagerController(
                 item.Id == selected?.TuyenBayId)).ToArray(),
             EditorAircraftOptions = aircraft.Select(item => new ManagerSelectOption(
                 item.Id.ToString(CultureInfo.InvariantCulture),
-                $"{item.MaMayBay} · {item.TenMayBay} ({item.SoGhe} ghế)",
+                T($"{item.MaMayBay} · {item.TenMayBay} ({item.SoGhe} ghế)", $"{item.MaMayBay} · {item.TenMayBay} ({item.SoGhe} seats)"),
                 item.Id == selected?.MayBayId)).ToArray(),
             EditorAirlineOptions = airlines.Select(item => new ManagerSelectOption(
                 item.Id.ToString(CultureInfo.InvariantCulture),
@@ -396,10 +397,11 @@ public class ManagerController(
             EditorAircraftId = selected?.MayBayId ?? aircraft.FirstOrDefault()?.Id ?? 0,
             EditorAirlineId = selected?.HangHangKhongId ?? airlines.FirstOrDefault()?.Id ?? 0,
             EditorFlightNumber = selected?.SoHieu ?? string.Empty,
-            EditorTitle = selected is null ? "Thêm lịch khai thác" : $"Chỉnh sửa chuyến · {selected.SoHieu}",
+            EditorTitle = selected is null ? T("Thêm lịch khai thác", "Add flight schedule") : T($"Chỉnh sửa chuyến · {selected.SoHieu}", $"Edit flight · {selected.SoHieu}"),
             EditorSubtitle = selected is null
-                ? "Tạo chuyến mới cho tuyến và tàu bay đang khai thác"
-                : $"{dateText} · {FlightMapping.AirlineNameFor(selected.SoHieu)} · Đã bán {selected.SoGheDaBan} ghế",
+                ? T("Tạo chuyến mới cho tuyến và tàu bay đang khai thác", "Create a new flight on an active route and aircraft")
+                : T($"{dateText} · {FlightMapping.AirlineNameFor(selected.SoHieu)} · Đã bán {selected.SoGheDaBan} ghế",
+                    $"{dateText} · {FlightMapping.AirlineNameFor(selected.SoHieu)} · {selected.SoGheDaBan} seats sold"),
             EditorDateValue = selected is null ? dateText : FlightMapping.DisplayDate(selected.GioKhoiHanh),
             EditorTimeValue = selected is null
                 ? "08:00 / 10:10"
@@ -412,7 +414,7 @@ public class ManagerController(
                 : new[]
                 {
                     new ManagerFareRow(
-                        "Phổ thông",
+                        T("Phổ thông", "Economy"),
                         selected.TongSoGhe.ToString(CultureInfo.InvariantCulture),
                         (selected.SoGheDaBan + selected.SoGheDangGiu).ToString(CultureInfo.InvariantCulture),
                         Money.Vnd(selected.GiaCoBan))
@@ -443,9 +445,12 @@ public class ManagerController(
     public async Task<IActionResult> Schedules(IFormCollection form, CancellationToken cancellationToken)
     {
         var id = ParseInt(form["chuyen-bay-id"]);
-        var date = FlightMapping.TryParseDate(form["ngay-bay"], out var parsedDate)
-            ? parsedDate
-            : DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        if (!FlightMapping.TryParseDate(form["ngay-bay"], out var date))
+        {
+            TempData["ScheduleMessage"] = "Ngày bay không hợp lệ. Nhập theo dạng ngày/tháng/năm.";
+            TempData["ScheduleTone"] = "danger";
+            return RedirectToAction(nameof(Schedules), new { chon = id > 0 ? id : (int?)null });
+        }
         var dateText = FlightMapping.DisplayDate(date);
 
         if (!TryParseTimeRange(form["gio-bay"], out var start, out var end))
@@ -460,8 +465,9 @@ public class ManagerController(
             end = end.Add(TimeSpan.FromDays(1));
         }
 
-        var departure = new DateTimeOffset(date.ToDateTime(TimeOnly.FromTimeSpan(start)), ChuyenBayBUS.VietnamOffset);
-        var arrival = new DateTimeOffset(date.ToDateTime(TimeOnly.FromTimeSpan(end)), ChuyenBayBUS.VietnamOffset);
+        var midnight = date.ToDateTime(TimeOnly.MinValue);
+        var departure = new DateTimeOffset(midnight.Add(start), ChuyenBayBUS.VietnamOffset);
+        var arrival = new DateTimeOffset(midnight.Add(end), ChuyenBayBUS.VietnamOffset);
         var price = ParseMoney(form["gia-pho-thong"]);
         var status = string.IsNullOrWhiteSpace(form["trang-thai"]) ? "Mở bán" : form["trang-thai"].ToString();
 
@@ -470,6 +476,8 @@ public class ManagerController(
 
         if (id == 0)
         {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            await BookingCheckoutService.LockAsync(dbContext, cancellationToken);
             result = await chuyenBay.TaoChuyenBayAsync(new TaoChuyenBayDTO
             {
                 SoHieu = form["so-hieu"].ToString(),
@@ -481,6 +489,8 @@ public class ManagerController(
                 GiaCoBan = price,
                 TrangThai = status
             }, cancellationToken);
+            if (result.ThanhCong)
+                await transaction.CommitAsync(cancellationToken);
         }
         else
         {
@@ -492,7 +502,7 @@ public class ManagerController(
                 return RedirectToAction(nameof(Schedules), new { ngay = dateText });
             }
 
-            result = await chuyenBay.CapNhatChuyenBayAsync(new CapNhatChuyenBayDTO
+            result = await disruptions.UpdateScheduleAsync(new CapNhatChuyenBayDTO
             {
                 Id = id,
                 SoHieu = string.IsNullOrWhiteSpace(form["so-hieu"]) ? current.SoHieu : form["so-hieu"].ToString(),
@@ -502,10 +512,10 @@ public class ManagerController(
                 GioHaCanh = arrival,
                 GiaCoBan = price,
                 TrangThai = status
-            }, cancellationToken);
+            }, User.DisplayName(), cancellationToken);
         }
 
-        TempData["ScheduleMessage"] = result.ThanhCong ? "Đã lưu lịch khai thác." : result.Loi;
+        TempData["ScheduleMessage"] = result.ThanhCong ? "Đã lưu lịch khai thác. Xem các đặt chỗ bị ảnh hưởng ở mục Biến động chuyến bay." : result.Loi;
         TempData["ScheduleTone"] = result.ThanhCong ? "success" : "danger";
 
         return RedirectToAction(nameof(Schedules), new
@@ -520,10 +530,9 @@ public class ManagerController(
     public async Task<IActionResult> CancelFlight(IFormCollection form, CancellationToken cancellationToken)
     {
         var id = ParseInt(form["chuyen-bay-id"]);
-        var chuyenBay = FlightServices.ChuyenBay(dbContext);
-        var result = await chuyenBay.HuyChuyenBayAsync(id, cancellationToken);
+        var result = await disruptions.CancelAsync(id, form["ly-do"], form["thong-bao"], User.DisplayName(), cancellationToken);
 
-        TempData["ScheduleMessage"] = result.ThanhCong ? "Đã hủy chuyến và dừng mở bán." : result.Loi;
+        TempData["ScheduleMessage"] = result.ThanhCong ? "Đã hủy chuyến. Mở mục Biến động chuyến bay để xử lý vé bị ảnh hưởng." : result.Loi;
         TempData["ScheduleTone"] = result.ThanhCong ? "success" : "danger";
 
         return RedirectToAction(nameof(Schedules), new { ngay = form["ngay"].ToString() });
@@ -558,129 +567,10 @@ public class ManagerController(
     [ValidateAntiForgeryToken]
     public IActionResult Bookings(IFormCollection form) => RedirectToAction(nameof(Bookings));
 
-    /// <summary>
-    /// Nhân viên đối soát sao kê ngân hàng rồi xác nhận thủ công. Đây là bước duy nhất
-    /// được phép chuyển một đặt chỗ chuyển khoản sang trạng thái đã thanh toán.
-    /// </summary>
     [HttpPost("/quan-ly/dat-ve/xac-nhan-thanh-toan")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> ConfirmTransferPayment(IFormCollection form, CancellationToken cancellationToken)
-    {
-        var pnr = form["pnr"].ToString().Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(pnr))
-        {
-            return BookingMessage("Mã đặt chỗ không hợp lệ.", "danger");
-        }
-
-        var booking = await dbContext.DatVes
-            .Include(x => x.Ves)
-            .Include(x => x.ThanhToans)
-            .Include(x => x.LichSus)
-            .FirstOrDefaultAsync(x => x.MaDatVe == pnr, cancellationToken);
-
-        if (booking is null)
-        {
-            return BookingMessage($"Không tìm thấy đặt chỗ {pnr}.", "danger");
-        }
-
-        if (booking.TrangThai == TrangThaiDatVe.DaXacNhan)
-        {
-            return BookingMessage($"Đặt chỗ {pnr} đã được xác nhận trước đó.", "info");
-        }
-
-        if (booking.TrangThai != TrangThaiDatVe.ChoThanhToan)
-        {
-            return BookingMessage($"Đặt chỗ {pnr} không còn chờ thanh toán (trạng thái {booking.TrangThai}).", "danger");
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        if (booking.HetHanGiuCho <= now)
-        {
-            var previous = booking.TrangThai;
-            booking.TrangThai = TrangThaiDatVe.HetHan;
-            foreach (var ticket in booking.Ves.Where(x => x.TrangThai == TrangThaiVe.TamGiu))
-            {
-                ticket.TrangThai = TrangThaiVe.DaHuy;
-                ticket.NgayHuy = now;
-                ticket.LyDoHuy = "Hết thời hạn giữ chỗ";
-            }
-            booking.LichSus.Add(new LichSuDatVe
-            {
-                DatVeId = booking.Id,
-                HanhDong = "HetHanGiuCho",
-                TrangThaiTruoc = previous.ToString(),
-                TrangThaiSau = booking.TrangThai.ToString(),
-                LyDo = "Hết thời hạn giữ chỗ khi nhân viên đối soát",
-                NguoiThucHien = User.DisplayName(),
-                ThoiDiem = now
-            });
-            await dbContext.SaveChangesAsync(cancellationToken);
-            return BookingMessage($"Đặt chỗ {pnr} đã hết hạn giữ chỗ, không thể xác nhận thanh toán.", "danger");
-        }
-
-        var payment = booking.ThanhToans.FirstOrDefault(x =>
-            x.PhuongThuc == PhuongThucThanhToan.ChuyenKhoan
-            && x.TrangThai == TrangThaiThanhToan.ChoXuLy);
-
-        if (payment is null)
-        {
-            return BookingMessage($"Đặt chỗ {pnr} không có giao dịch chuyển khoản đang chờ đối soát.", "danger");
-        }
-
-        payment.TrangThai = TrangThaiThanhToan.ThanhCong;
-        payment.NgayHoanTat = now;
-
-        foreach (var ticket in booking.Ves.Where(x => x.TrangThai == TrangThaiVe.TamGiu))
-        {
-            ticket.TrangThai = TrangThaiVe.DaPhatHanh;
-            ticket.MaVe = NewTicketNumber();
-            ticket.NgayPhatHanh = now;
-        }
-
-        var oldStatus = booking.TrangThai;
-        booking.TrangThai = TrangThaiDatVe.DaXacNhan;
-        booking.NgayXacNhan = now;
-        booking.LichSus.Add(new LichSuDatVe
-        {
-            DatVeId = booking.Id,
-            HanhDong = "XacNhanChuyenKhoan",
-            TrangThaiTruoc = oldStatus.ToString(),
-            TrangThaiSau = booking.TrangThai.ToString(),
-            LyDo = "Nhân viên đối soát xác nhận đã nhận chuyển khoản",
-            NguoiThucHien = User.DisplayName(),
-            ThoiDiem = now,
-            DuLieuBoSung = JsonSerializer.Serialize(new { booking.MaDatVe, payment.MaGiaoDich })
-        });
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        // Vé đã phát hành: gửi email kèm PDF cho khách, lỗi gửi không chặn việc xác nhận.
-        try
-        {
-            var ketQua = await guiVeDienTu.GuiAsync(booking.Id, User.DisplayName(),
-                cancellationToken: cancellationToken);
-            if (!ketQua.ThanhCong)
-            {
-                logger.LogWarning("Không gửi được vé điện tử cho {Pnr}: {Loi}", pnr, ketQua.Loi);
-            }
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Lỗi khi gửi vé điện tử cho {Pnr}.", pnr);
-        }
-
-        return BookingMessage($"Đã xác nhận thanh toán và phát hành vé cho đặt chỗ {pnr}.", "success");
-    }
-
-    private IActionResult BookingMessage(string message, string tone)
-    {
-        TempData["BookingMessage"] = message;
-        TempData["BookingTone"] = tone;
-        return RedirectToAction(nameof(Bookings));
-    }
-
-    private static string NewTicketNumber() =>
-        "VE" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
+    public IActionResult ConfirmTransferPayment([FromForm] string? pnr) =>
+        RedirectToAction(nameof(VnpayManagerController.Index), "VnpayManager", new { q = pnr, kenh = "qr" });
 
     [HttpGet("/quan-ly/doi-hoan")]
     public async Task<IActionResult> ChangeRefunds(
@@ -716,7 +606,8 @@ public class ManagerController(
             .Include(x => x.DatVe).ThenInclude(x => x.KhachHang)
             .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
             .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
-            .Include(x => x.DatVe).ThenInclude(x => x.ThanhToans)
+            .Include(x => x.DatVe).ThenInclude(x => x.ThanhToans).ThenInclude(x => x.HoanTiens)
+            .Include(x => x.ChuyenBayMoi)
             .Include(x => x.NguoiXuLy);
 
         query = activeTab switch
@@ -771,31 +662,34 @@ public class ManagerController(
         {
             var (statusText, statusTone) = RequestStatus(item.TrangThai, item.LoaiYeuCau);
             return new ManagerRequestRow(
-                $"{item.MaYeuCau} · {item.DatVe.MaDatVe}",
+                item.MaYeuCau,
+                item.DatVe.MaDatVe,
                 item.DatVe.KhachHang.HoTen,
-                item.LoaiYeuCau == LoaiYeuCau.HoanVe ? "Hoàn vé" : "Đổi vé",
+                item.LoaiYeuCau == LoaiYeuCau.HoanVe ? T("Hoàn vé", "Refund") : T("Đổi vé", "Ticket change"),
                 item.NgayTao.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture),
                 statusText,
                 statusTone,
                 selected != null && item.Id == selected.Id,
                 item.Id,
-                $"/quan-ly/doi-hoan?tab={activeTab}&id={item.Id}");
+                Url.Action(nameof(ChangeRefunds), null, new { tab = activeTab, id = item.Id, q, loai, ngay }, null, null, "chi-tiet-yeu-cau"));
         }).ToArray();
 
         var model = new ManagerChangeRefundsViewModel
         {
             Tabs = new[]
             {
-                new ManagerQueueTab($"Tất cả ({total})", "/quan-ly/doi-hoan", activeTab == "all"),
-                new ManagerQueueTab($"Chờ duyệt ({pending})", "/quan-ly/doi-hoan?tab=cho-duyet", activeTab == "cho-duyet"),
-                new ManagerQueueTab($"Đã duyệt ({approved})", "/quan-ly/doi-hoan?tab=da-duyet", activeTab == "da-duyet"),
-                new ManagerQueueTab($"Hoàn tất ({completed})", "/quan-ly/doi-hoan?tab=hoan-tat", activeTab == "hoan-tat")
+                new ManagerQueueTab(T($"Tất cả ({total})", $"All ({total})"), "/quan-ly/doi-hoan", activeTab == "all"),
+                new ManagerQueueTab(T($"Chờ duyệt ({pending})", $"Pending approval ({pending})"), "/quan-ly/doi-hoan?tab=cho-duyet", activeTab == "cho-duyet"),
+                new ManagerQueueTab(T($"Đã duyệt ({approved})", $"Approved ({approved})"), "/quan-ly/doi-hoan?tab=da-duyet", activeTab == "da-duyet"),
+                new ManagerQueueTab(T($"Hoàn tất ({completed})", $"Completed ({completed})"), "/quan-ly/doi-hoan?tab=hoan-tat", activeTab == "hoan-tat")
             },
-            QueueSubtitle = $"Chờ duyệt: {pendingChanges} đổi vé · {pendingRefunds} hoàn vé",
+            QueueSubtitle = T($"Chờ duyệt: {pendingChanges} đổi vé · {pendingRefunds} hoàn vé",
+                $"Awaiting approval: {pendingChanges} changes · {pendingRefunds} refunds"),
             Rows = rows,
             ResultText = rows.Length == 0
-                ? "Không có yêu cầu phù hợp bộ lọc"
-                : $"Hiển thị {rows.Length} yêu cầu",
+                ? T("Không có yêu cầu phù hợp bộ lọc", "No requests match the filters")
+                : T($"Hiển thị {rows.Length} yêu cầu", $"Showing {rows.Length} requests"),
+            SearchValue = q?.Trim(),
             TypeValue = string.IsNullOrWhiteSpace(loai) ? AllText : loai,
             DateValue = ngay ?? string.Empty,
             Message = TempData["RefundMessage"] as string,
@@ -823,6 +717,8 @@ public class ManagerController(
         var id = ParseInt(form["yeu-cau-id"]);
         var reason = NormalizeReason(form["ly-do"].ToString(), "Đã kiểm tra điều kiện vé và duyệt yêu cầu.");
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await BookingCheckoutService.LockAsync(dbContext, cancellationToken);
         var request = await LoadRequestForDecisionAsync(id, cancellationToken);
         if (request == null)
         {
@@ -837,44 +733,16 @@ public class ManagerController(
         var now = DateTimeOffset.UtcNow;
         var booking = request.DatVe;
 
-        if (request.LoaiYeuCau == LoaiYeuCau.HoanVe)
+        try
         {
-            var payment = booking.ThanhToans
-                .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong)
-                .OrderByDescending(x => x.NgayTao)
-                .FirstOrDefault();
-
-            if (payment == null)
-            {
-                return RefundMessage(
-                    $"Đặt chỗ {booking.MaDatVe} chưa có giao dịch thanh toán thành công để hoàn tiền.",
-                    "danger",
-                    "cho-duyet",
-                    request.Id);
-            }
-
-            var amount = request.SoTienHoan;
-            if (amount <= 0)
-            {
-                amount = Math.Max(0m,
-                    booking.TongTien
-                    - request.PhiHoan
-                    - request.PhiDichVuKhongHoan
-                    - request.PhiHanhLyKhongHoan);
-            }
-
-            request.SoTienHoan = amount;
-            dbContext.HoanTiens.Add(new HoanTien
-            {
-                ThanhToanId = payment.Id,
-                SoTien = amount,
-                DonViTienTe = payment.DonViTienTe,
-                NhaCungCap = payment.NhaCungCap,
-                MaGiaoDich = payment.MaGiaoDich,
-                LyDo = Truncate(request.LyDo, 300),
-                TrangThai = TrangThaiHoanTien.ChoXuLy,
-                NgayTao = now
-            });
+            if (request.LoaiYeuCau == LoaiYeuCau.HoanVe)
+                afterSales.PrepareRefund(request, now);
+            else
+                await afterSales.PrepareChangeAsync(request, cancellationToken);
+        }
+        catch (BookingValidationException error)
+        {
+            return RefundMessage(error.Message, "danger", "cho-duyet", request.Id);
         }
 
         var previous = request.TrangThai;
@@ -907,14 +775,32 @@ public class ManagerController(
             now);
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return RefundMessage(
             request.LoaiYeuCau == LoaiYeuCau.HoanVe
                 ? $"Đã duyệt hoàn {request.MaYeuCau}. Lệnh hoàn {Money.Vnd(request.SoTienHoan)} đang chờ chi trả."
-                : $"Đã duyệt yêu cầu đổi vé {request.MaYeuCau}.",
+                : $"Đã duyệt báo giá {request.MaYeuCau}. Khách có thể xác nhận trong Vé của tôi.",
             "success",
             "da-duyet",
             request.Id);
+    }
+
+    [HttpPost("/quan-ly/doi-hoan/hoan-tat-demo")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CompleteDemoRefund(int id, bool confirmed, CancellationToken cancellationToken)
+    {
+        if (!confirmed)
+            return RefundMessage("Vui lòng xác nhận thao tác hoàn tiền mô phỏng.", "warning", "da-duyet", id);
+        try
+        {
+            await afterSales.CompleteDemoRefundAsync(id, User.TaiKhoanId(), User.DisplayName(), cancellationToken);
+            return RefundMessage("Đã hoàn tiền mô phỏng và giải phóng ghế của đặt chỗ.", "success", "hoan-tat", id);
+        }
+        catch (BookingValidationException error)
+        {
+            return RefundMessage(error.Message, "danger", "da-duyet", id);
+        }
     }
 
     [HttpPost("/quan-ly/doi-hoan/tu-choi")]
@@ -924,6 +810,8 @@ public class ManagerController(
         var id = ParseInt(form["yeu-cau-id"]);
         var reason = NormalizeReason(form["ly-do"].ToString(), "Không đáp ứng điều kiện đổi / hoàn vé.");
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await BookingCheckoutService.LockAsync(dbContext, cancellationToken);
         var request = await LoadRequestForDecisionAsync(id, cancellationToken);
         if (request == null)
         {
@@ -961,6 +849,7 @@ public class ManagerController(
             now);
 
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return RefundMessage($"Đã từ chối yêu cầu {request.MaYeuCau}.", "info", "hoan-tat", request.Id);
     }
 
@@ -973,11 +862,13 @@ public class ManagerController(
 
     private Task<YeuCauDoiHoan?> LoadRequestForDecisionAsync(int id, CancellationToken cancellationToken) =>
         dbContext.YeuCauDoiHoans
+            .Include(x => x.DatVe).ThenInclude(x => x.BienDongs.Where(change => change.NgayXuLy == null))
             .Include(x => x.DatVe).ThenInclude(x => x.KhachHang)
             .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
             .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
             .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.HanhKhach)
             .Include(x => x.DatVe).ThenInclude(x => x.ThanhToans)
+                .ThenInclude(x => x.HoanTiens)
             .Include(x => x.ChuyenBayMoi!).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
             .Include(x => x.ChuyenBayMoi!).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -995,12 +886,12 @@ public class ManagerController(
 
     private static (string Text, string Tone) RequestStatus(TrangThaiYeuCau status, LoaiYeuCau type) => status switch
     {
-        TrangThaiYeuCau.ChoDuyet => ("Chờ duyệt", "warning"),
+        TrangThaiYeuCau.ChoDuyet => (T("Chờ duyệt", "Pending approval"), "warning"),
         TrangThaiYeuCau.DaDuyet => type == LoaiYeuCau.HoanVe
-            ? ("Đã duyệt · Chờ hoàn tiền", "info")
-            : ("Đã duyệt · Chờ đổi vé", "info"),
-        TrangThaiYeuCau.HoanTat => ("Hoàn tất", "success"),
-        TrangThaiYeuCau.TuChoi => ("Từ chối", "danger"),
+            ? (T("Đã duyệt · Chờ hoàn tiền", "Approved · Awaiting refund"), "info")
+            : (T("Đã duyệt · Chờ đổi vé", "Approved · Awaiting change"), "info"),
+        TrangThaiYeuCau.HoanTat => (T("Hoàn tất", "Completed"), "success"),
+        TrangThaiYeuCau.TuChoi => (T("Từ chối", "Rejected"), "danger"),
         _ => (status.ToString(), "neutral")
     };
 
@@ -1017,36 +908,39 @@ public class ManagerController(
         var route = flight == null
             ? booking.MaDatVe
             : $"{flight.TuyenBay.SanBayDi.MaSanBay} → {flight.TuyenBay.SanBayDen.MaSanBay}";
-        var paid = booking.ThanhToans
-            .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong)
-            .Sum(x => x.SoTien);
+        var paid = TicketAfterSalesService.Captures(booking).Sum(x => x.SoTien);
         if (paid <= 0)
         {
             paid = booking.TongTien;
         }
 
-        model.DetailTitle = $"Chi tiết yêu cầu · {request.MaYeuCau}";
+        model.DetailTitle = T($"Chi tiết yêu cầu · {request.MaYeuCau}", $"Request details · {request.MaYeuCau}");
         model.DetailSubtitle =
             $"{booking.KhachHang.HoTen} · {booking.MaDatVe} · Vé {(string.IsNullOrWhiteSpace(ve?.MaVe) ? "chưa phát hành" : ve.MaVe)}";
         model.DetailFields = new[]
         {
-            new AdminDetailField("Chuyến bay gốc", flight == null ? "—" : $"{flight.SoHieu} · {route}"),
-            new AdminDetailField("Khởi hành", flight == null
+            new AdminDetailField(T("Chuyến trên vé", "Ticketed flight"), flight == null ? "—" : $"{flight.SoHieu} · {route}"),
+            new AdminDetailField(T("Khởi hành", "Departure"), flight == null
                 ? "—"
                 : $"{FlightMapping.DisplayDate(flight.GioKhoiHanh)} · {FlightMapping.DisplayTime(flight.GioKhoiHanh)} (UTC+7)"),
-            new AdminDetailField("Loại vé", string.IsNullOrWhiteSpace(ve?.HangVe) ? "Phổ thông" : ve.HangVe),
-            new AdminDetailField("Lý do của khách", request.LyDo),
-            new AdminDetailField("Thông tin bổ sung", string.IsNullOrWhiteSpace(request.ThongTinBoSung) ? "—" : request.ThongTinBoSung)
+            new AdminDetailField(T("Loại vé", "Cabin"), UiLanguage.Label(string.IsNullOrWhiteSpace(ve?.HangVe) ? "Phổ thông" : ve.HangVe)),
+            new AdminDetailField(T("Lý do của khách", "Customer's reason"), request.LyDo),
+            new AdminDetailField(T("Thông tin bổ sung", "Additional information"), string.IsNullOrWhiteSpace(request.ThongTinBoSung) ? "—" : request.ThongTinBoSung)
         };
 
         model.IsRefundRequest = request.LoaiYeuCau == LoaiYeuCau.HoanVe;
         model.CanDecide = request.TrangThai == TrangThaiYeuCau.ChoDuyet;
+        model.CanCompleteDemoRefund = TicketAfterSalesService.CanCompleteDemoRefund(request);
+        if (request.TrangThai == TrangThaiYeuCau.DaDuyet
+            && booking.ThanhToans.Any(p => p.NhaCungCap is VnpayOptions.Provider or VietQr.Provider
+                && p.HoanTiens.Any(r => r.YeuCauDoiHoanId == request.Id)))
+            model.RefundLedgerBookingCode = booking.MaDatVe;
         if (request.LoaiYeuCau == LoaiYeuCau.HoanVe)
         {
             model.ProcessTitle = $"Quy trình hoàn vé · {pendingRefunds} yêu cầu đang chờ";
             model.ProcessText =
                 "Kiểm tra điều kiện vé → xác nhận phí hoàn và phần không hoàn → duyệt để tạo lệnh hoàn đang chờ chi trả → " +
-                "chỉ ghi nhận hoàn tất khi cổng thanh toán xác nhận. " +
+                "xác nhận chi trả mô phỏng hoặc nhận kết quả từ cổng thanh toán. " +
                 $"Hiện còn {pendingChanges} yêu cầu đổi vé chờ duyệt.";
         }
         else
@@ -1065,13 +959,14 @@ public class ManagerController(
         {
             var amount = request.SoTienHoan > 0
                 ? request.SoTienHoan
-                : Math.Max(0m, paid - request.PhiHoan - request.PhiDichVuKhongHoan - request.PhiHanhLyKhongHoan);
+                : TicketAfterSalesService.RefundAmount(booking, request);
 
             model.RefundTitle = "Tính hoàn tiền dự kiến";
             model.RefundRows = new[]
             {
                 new ManagerRefundRow("Tổng đã thanh toán", Money.Vnd(paid)),
                 new ManagerRefundRow("Phí hoàn vé", "−" + Money.Vnd(request.PhiHoan)),
+                new ManagerRefundRow("Phí đổi vé đã thu", "−" + Money.Vnd(booking.PhiDoiDaThu)),
                 new ManagerRefundRow("Phí dịch vụ không hoàn", "−" + Money.Vnd(request.PhiDichVuKhongHoan)),
                 new ManagerRefundRow("Hành lý thêm không hoàn", "−" + Money.Vnd(request.PhiHanhLyKhongHoan)),
                 new ManagerRefundRow("Dự kiến hoàn", Money.Vnd(amount), true)
@@ -1087,17 +982,19 @@ public class ManagerController(
         {
             var newFlight = request.ChuyenBayMoi;
             var oldFare = ve?.GiaVe ?? flight?.GiaCoBan ?? 0m;
-            var newFare = newFlight?.GiaCoBan ?? oldFare;
-            var difference = Math.Max(0m, newFare - oldFare) + request.PhiDoi;
+            var newFare = request.GiaVeMoi ?? newFlight?.GiaCoBan ?? oldFare;
+            var charge = TicketAfterSalesService.ExtraCharge(oldFare, newFare, request.PhiDoi);
 
-            model.RefundTitle = "Chi phí đổi vé dự kiến";
+            model.RefundTitle = request.TrangThai == TrangThaiYeuCau.HoanTat ? "Kết quả đổi vé" : "Chi phí đổi vé";
             model.RefundRows = new[]
             {
                 new ManagerRefundRow("Tổng đã thanh toán", Money.Vnd(paid)),
                 new ManagerRefundRow("Phí đổi vé", Money.Vnd(request.PhiDoi)),
                 new ManagerRefundRow("Giá vé chuyến mới", Money.Vnd(newFare)),
-                new ManagerRefundRow("Chênh lệch dự kiến", Money.Vnd(difference), true)
+                new ManagerRefundRow("Cần thu thêm", Money.Vnd(charge), true)
             };
+            if (request.TrangThai == TrangThaiYeuCau.HoanTat)
+                model.RefundRows = [new ManagerRefundRow("Phát hành lại", request.GhiChuXuLy ?? "Đã phát hành vé mới.")];
             model.ConditionText = newFlight == null
                 ? $"Điều kiện: phí đổi {Money.Vnd(request.PhiDoi)}. Chưa chọn được chuyến mới, vận hành cần liên hệ khách."
                 : $"Điều kiện: phí đổi {Money.Vnd(request.PhiDoi)}; chuyến mới {newFlight.SoHieu} " +
@@ -1112,7 +1009,7 @@ public class ManagerController(
             TrangThaiYeuCau.ChoDuyet => request.LoaiYeuCau == LoaiYeuCau.HoanVe
                 ? "Yêu cầu hoàn vé đang chờ duyệt"
                 : "Yêu cầu đổi vé đang chờ duyệt",
-            TrangThaiYeuCau.DaDuyet => $"{statusText} — đã ghi nhận xử lý",
+            TrangThaiYeuCau.DaDuyet => request.LoaiYeuCau == LoaiYeuCau.DoiVe ? "Đã duyệt · Chờ khách xác nhận" : "Đã duyệt · Chờ hoàn tiền",
             TrangThaiYeuCau.TuChoi => "Yêu cầu đã bị từ chối",
             _ => "Yêu cầu đã hoàn tất"
         };
@@ -1128,7 +1025,7 @@ public class ManagerController(
         {
             var amount = request.SoTienHoan > 0
                 ? request.SoTienHoan
-                : Math.Max(0m, paid - request.PhiHoan - request.PhiDichVuKhongHoan - request.PhiHanhLyKhongHoan);
+                : TicketAfterSalesService.RefundAmount(booking, request);
             var amountText = Money.Vnd(amount);
 
             model.ShowApproveDialog = true;
@@ -1192,7 +1089,7 @@ public class ManagerController(
     {
         dbContext.NhatKyHoatDongs.Add(new NhatKyHoatDong
         {
-            MaNhatKy = $"LOG-{at:yyyyMMddHHmmssfff}-{Random.Shared.Next(100, 999)}",
+            MaNhatKy = NhatKyHoatDong.TaoMa(),
             TaiKhoanId = User.TaiKhoanId(),
             TenNguoiDung = User.DisplayName(),
             VaiTro = User.FindFirstValue(ClaimTypes.Role) ?? "Manager",
@@ -1210,8 +1107,9 @@ public class ManagerController(
         string? ky,
         string? hang,
         string? tuyen,
+        string? chuyen,
         CancellationToken cancellationToken) =>
-        View(await BuildReportsAsync(ky, hang, tuyen, cancellationToken));
+        View(await BuildReportsAsync(ky, hang, tuyen, chuyen, cancellationToken));
 
     [HttpPost("/quan-ly/bao-cao")]
     [ValidateAntiForgeryToken]
@@ -1220,7 +1118,8 @@ public class ManagerController(
         {
             ky = form["ky"].ToString(),
             hang = form["hang"].ToString(),
-            tuyen = form["tuyen"].ToString()
+            tuyen = form["tuyen"].ToString(),
+            chuyen = form["chuyen"].ToString()
         });
 
     [HttpPost("/quan-ly/bao-cao/xuat")]
@@ -1231,13 +1130,17 @@ public class ManagerController(
             form["ky"].ToString(),
             form["hang"].ToString(),
             form["tuyen"].ToString(),
+            form["chuyen"].ToString(),
             cancellationToken);
+        if (model.PeriodError is not null)
+            return View("Reports", model);
 
         var sb = new StringBuilder();
         sb.AppendLine("Bao cao kinh doanh - AeroViet");
         sb.AppendLine($"Ky,{Csv(model.PeriodValue)}");
         sb.AppendLine($"Hang,{Csv(model.AirlineValue)}");
         sb.AppendLine($"Tuyen,{Csv(model.RouteValue)}");
+        sb.AppendLine($"Chuyen,{Csv(model.FlightValue)}");
         sb.AppendLine($"Xuat luc,{Csv(DateTimeOffset.UtcNow.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture))}");
         sb.AppendLine();
         sb.AppendLine("Chi so,Gia tri,Ghi chu");
@@ -1254,6 +1157,13 @@ public class ManagerController(
         }
 
         sb.AppendLine();
+        sb.AppendLine("Chuyen bay,Khoi hanh (UTC+7),Tuyen bay,Ve da xuat,Doanh thu gop,Tien da hoan,Doanh thu sau hoan");
+        foreach (var row in model.Flights)
+        {
+            sb.AppendLine($"{Csv(row.Flight)},{Csv(row.Departure)},{Csv(row.Route)},{Csv(row.Tickets)},{Csv(row.Gross)},{Csv(row.Refunded)},{Csv(row.Net)}");
+        }
+
+        sb.AppendLine();
         sb.AppendLine("Hang hang khong,Doanh thu,Ty trong");
         foreach (var airline in model.Airlines)
         {
@@ -1267,299 +1177,114 @@ public class ManagerController(
         return File(bytes, "text/csv; charset=utf-8", $"bao-cao-{DateTimeOffset.UtcNow:yyyyMMddHHmm}.csv");
     }
 
-    private static string Csv(string? value) => "\"" + (value ?? string.Empty).Replace("\"", "\"\"") + "\"";
+    private static string Csv(string? value)
+    {
+        var text = value ?? string.Empty;
+        var first = text.TrimStart().FirstOrDefault();
+        if (first is '=' or '+' or '-' or '@' || text.StartsWith('\t') || text.StartsWith('\r'))
+            text = "'" + text;
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
+    }
 
     private async Task<ManagerReportsViewModel> BuildReportsAsync(
         string? periodText,
         string? airlineText,
         string? routeText,
-        CancellationToken cancellationToken)
+        string? flightText,
+        CancellationToken ct)
     {
         var nowVn = DateTimeOffset.UtcNow.ToOffset(Vn);
-        var fallbackStart = new DateTimeOffset(nowVn.Year, nowVn.Month, 1, 0, 0, 0, Vn);
-        var from = fallbackStart;
-        var toExclusive = fallbackStart.AddMonths(1);
+        var from = new DateTimeOffset(nowVn.Year, nowVn.Month, 1, 0, 0, 0, Vn);
+        var to = from.AddMonths(1);
+        string? periodError = null;
         if (TryParsePeriod(periodText, out var parsedFrom, out var parsedTo) && parsedTo > parsedFrom)
-        {
-            from = parsedFrom;
-            toExclusive = parsedTo;
-        }
+            (from, to) = (parsedFrom, parsedTo);
+        else if (!string.IsNullOrWhiteSpace(periodText))
+            periodError = T("Kỳ báo cáo chưa hợp lệ. Nhập ngày, khoảng ngày hoặc tháng theo dạng MM/yyyy.", "Invalid reporting period. Enter a date, date range or month in MM/yyyy format.");
 
-        var periodValue = $"{from.ToOffset(Vn):dd/MM/yyyy} – {toExclusive.AddDays(-1).ToOffset(Vn):dd/MM/yyyy}";
-        var airlineFilter = IsAllValue(airlineText, AllAirlines) ? null : airlineText!.Trim();
-        var routeFilter = IsAllValue(routeText, AllRoutes) ? null : routeText!.Trim();
-
+        var airline = IsAllValue(airlineText, AllAirlines) ? null : airlineText!.Trim();
+        var route = IsAllValue(routeText, AllRoutes) ? null : routeText!.Trim();
+        var flight = flightText?.Trim();
+        if (string.IsNullOrEmpty(flight)) flight = null;
         var airlineNames = await dbContext.HangHangKhongS.AsNoTracking()
-            .Where(x => x.DangHoatDong)
-            .OrderBy(x => x.TenHang)
-            .Select(x => x.TenHang)
-            .ToListAsync(cancellationToken);
+            .Where(x => x.DangHoatDong).OrderBy(x => x.TenHang).Select(x => x.TenHang).ToListAsync(ct);
         var routes = await dbContext.TuyenBays.AsNoTracking()
-            .Include(x => x.SanBayDi)
-            .Include(x => x.SanBayDen)
-            .Where(x => x.DangKhaiThac)
-            .OrderBy(x => x.SanBayDi.MaSanBay)
-            .ThenBy(x => x.SanBayDen.MaSanBay)
-            .ToListAsync(cancellationToken);
-        var routeLabels = routes.Select(RouteLabel).Distinct(StringComparer.Ordinal).ToArray();
-
-        var periodPayments = await LoadPaymentFactsAsync(from, toExclusive, cancellationToken);
-        var periodRefunds = await LoadRefundFactsAsync(from, toExclusive, cancellationToken);
-        var periodTickets = await LoadIssuedTicketFactsAsync(from, toExclusive, cancellationToken);
-
-        var filteredPayments = periodPayments
-            .Where(x => airlineFilter == null || x.Airline == airlineFilter)
-            .Where(x => routeFilter == null || x.Route == routeFilter)
-            .ToList();
-        var filteredRefunds = periodRefunds
-            .Where(x => airlineFilter == null || x.Airline == airlineFilter)
-            .Where(x => routeFilter == null || x.Route == routeFilter)
-            .ToList();
-        var filteredTickets = periodTickets
-            .Where(x => airlineFilter == null || x.Airline == airlineFilter)
-            .Where(x => routeFilter == null || x.Route == routeFilter)
-            .ToList();
-
-        var gross = filteredPayments.Sum(x => x.Amount);
-        var duration = toExclusive - from;
-        var previousFrom = from - duration;
-        var previousPayments = await LoadPaymentFactsAsync(previousFrom, from, cancellationToken);
-        var previousGross = previousPayments
-            .Where(x => airlineFilter == null || x.Airline == airlineFilter)
-            .Where(x => routeFilter == null || x.Route == routeFilter)
-            .Sum(x => x.Amount);
-        var previousTickets = await LoadIssuedTicketFactsAsync(previousFrom, from, cancellationToken);
-        var previousIssued = previousTickets
-            .Where(x => airlineFilter == null || x.Airline == airlineFilter)
-            .Where(x => routeFilter == null || x.Route == routeFilter)
-            .Count();
-
-        var periodBookings = await dbContext.DatVes.AsNoTracking()
-            .Where(x => x.NgayDat >= from.ToUniversalTime() && x.NgayDat < toExclusive.ToUniversalTime())
-            .Select(x => x.TrangThai)
-            .ToListAsync(cancellationToken);
-        var canceledBookings = periodBookings.Count(x =>
-            x is TrangThaiDatVe.DaHuy or TrangThaiDatVe.HetHan);
-        var cancelRate = periodBookings.Count == 0
-            ? 0m
-            : canceledBookings * 100m / periodBookings.Count;
-
-        var refundRate = filteredTickets.Count == 0
-            ? 0m
-            : filteredRefunds.Count * 100m / filteredTickets.Count;
+            .Include(x => x.SanBayDi).Include(x => x.SanBayDen).Where(x => x.DangKhaiThac)
+            .OrderBy(x => x.SanBayDi.MaSanBay).ThenBy(x => x.SanBayDen.MaSanBay).ToListAsync(ct);
 
         var monthStart = new DateTimeOffset(from.Year, from.Month, 1, 0, 0, 0, Vn);
-        var trendMonths = Enumerable.Range(0, 6)
-            .Select(offset => monthStart.AddMonths(offset - 5))
-            .ToArray();
-        var trendTo = monthStart.AddMonths(1);
-        var trendPayments = await LoadPaymentFactsAsync(trendMonths[0], trendTo, cancellationToken);
-        var filteredTrend = trendPayments
-            .Where(x => airlineFilter == null || x.Airline == airlineFilter)
-            .Where(x => routeFilter == null || x.Route == routeFilter)
-            .ToList();
+        var trendMonths = Enumerable.Range(0, 6).Select(offset => monthStart.AddMonths(offset - 5)).ToArray();
+        var earliest = DateTimeOffset.MinValue.ToOffset(Vn);
+        var duration = to - from;
+        var previousFrom = from - earliest < duration ? earliest : from - duration;
+        var report = await thongKe.LayBaoCaoAsync(from, to, previousFrom, trendMonths[0],
+            monthStart.AddMonths(1), airline, route, flight, ct);
+        var gross = report.DaThu;
         var bars = trendMonths.Select(month =>
         {
-            var amount = filteredTrend
-                .Where(x => x.OccurredAt.ToOffset(Vn).Year == month.Year
-                    && x.OccurredAt.ToOffset(Vn).Month == month.Month)
-                .Sum(x => x.Amount);
+            var amount = report.XuHuongThu.Where(x => x.GhiNhanLuc >= month && x.GhiNhanLuc < month.AddMonths(1)).Sum(x => x.SoTien);
             var billions = amount / 1_000_000_000m;
-            return new ManagerRevenueBar(
-                $"T{month:MM}",
-                billions.ToString("0.0#", ViCulture),
-                billions,
-                month.Year == monthStart.Year && month.Month == monthStart.Month);
+            return new ManagerRevenueBar($"T{month:MM}", billions.ToString("0.0#", ViCulture), billions, month == monthStart);
         }).ToArray();
 
-        var airlineGroups = filteredPayments
-            .GroupBy(x => x.Airline)
-            .Select(group => new { Name = group.Key, Amount = group.Sum(x => x.Amount) })
-            .OrderByDescending(x => x.Amount)
-            .ToArray();
-        var airlineTotal = airlineGroups.Sum(x => x.Amount);
         var tones = new[] { "primary", "success", "muted", "info" };
-        var airlines = airlineGroups.Select((group, index) =>
-        {
-            var share = airlineTotal <= 0 ? 0m : group.Amount * 100m / airlineTotal;
-            return new ManagerAirlineRevenue(
-                group.Name,
-                Money.Vnd(group.Amount),
-                airlineTotal <= 0 ? "0% tổng doanh thu" : $"{PercentText(share)} tổng doanh thu",
-                (int)Math.Round(share, MidpointRounding.AwayFromZero),
-                tones[index % tones.Length]);
-        }).ToArray();
+        var airlines = report.TheoChuyen.GroupBy(x => x.Chuyen.Hang)
+            .Select(group => new { Name = group.Key, Amount = group.Sum(x => x.DaThu) })
+            .Where(group => group.Amount > 0).OrderByDescending(group => group.Amount).Select((group, index) =>
+            {
+                var share = group.Amount * 100m / gross;
+                return new ManagerAirlineRevenue(group.Name, Money.Vnd(group.Amount), T($"{PercentText(share)} tổng đã thu", $"{PercentText(share)} of total collected"),
+                    (int)Math.Round(share, MidpointRounding.AwayFromZero), tones[index % tones.Length]);
+            }).ToArray();
 
-        var routeNames = filteredPayments.Select(x => x.Route)
-            .Concat(filteredRefunds.Select(x => x.Route))
-            .Concat(filteredTickets.Select(x => x.Route))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(x => x, StringComparer.Ordinal)
-            .ToArray();
-        var routeRows = routeNames.Select(route =>
-        {
-            var tickets = filteredTickets.Count(x => x.Route == route);
-            var routeGross = filteredPayments.Where(x => x.Route == route).Sum(x => x.Amount);
-            var routeRefunded = filteredRefunds.Where(x => x.Route == route).Sum(x => x.Amount);
-            return new ManagerRouteRevenue(
-                route,
-                tickets.ToString("N0", ViCulture),
-                Money.Vnd(routeGross),
-                Money.Vnd(routeRefunded),
-                Money.Vnd(routeGross - routeRefunded));
-        }).ToList();
+        var routeRows = report.TheoChuyen.GroupBy(x => x.Chuyen.Tuyen).OrderBy(group => group.Key)
+            .Select(group => FormatReportRow(group.Key, group.Sum(x => x.VeDaXuat), group.Sum(x => x.DaThu), group.Sum(x => x.DaHoan)))
+            .ToList();
+        if (routeRows.Count > 0) routeRows.Add(FormatReportRow(T("Tổng cộng", "Total"), report.VeDaXuat, gross, report.DaHoan, true));
+        var flightRows = report.TheoChuyen.Select(row => new ManagerFlightRevenue(
+            row.Chuyen.SoHieu ?? T("Chưa gắn chuyến", "Unassigned flight"),
+            row.Chuyen.KhoiHanh is { } date ? $"{FlightMapping.DisplayDate(date)} {FlightMapping.DisplayTime(date)}" : "—",
+            row.Chuyen.Tuyen, row.VeDaXuat.ToString("N0", ViCulture), Money.Vnd(row.DaThu), Money.Vnd(row.DaHoan),
+            Money.Vnd(row.ThuRong))).ToArray();
 
-        if (routeRows.Count > 0)
-        {
-            routeRows.Add(new ManagerRouteRevenue(
-                "Tổng cộng",
-                filteredTickets.Count.ToString("N0", ViCulture),
-                Money.Vnd(gross),
-                Money.Vnd(filteredRefunds.Sum(x => x.Amount)),
-                Money.Vnd(gross - filteredRefunds.Sum(x => x.Amount)),
-                true));
-        }
-
-        var issuedCount = filteredTickets.Count;
-
+        var canceled = report.SoDatChoDaHuy;
+        var bookings = report.SoDatChoTrongKy;
+        var cancelRate = bookings == 0 ? 0m : canceled * 100m / bookings;
         return new ManagerReportsViewModel
         {
-            PeriodValue = periodValue,
-            AirlineValue = airlineFilter ?? AllAirlines,
-            RouteValue = routeFilter ?? AllRoutes,
-            AirlineOptions = new[] { new ManagerSelectOption(string.Empty, AllAirlines, airlineFilter == null) }
-                .Concat(airlineNames.Select(name => new ManagerSelectOption(name, name, name == airlineFilter)))
-                .ToArray(),
-            RouteOptions = new[] { new ManagerSelectOption(string.Empty, AllRoutes, routeFilter == null) }
-                .Concat(routeLabels.Select(label => new ManagerSelectOption(label, label, label == routeFilter)))
-                .ToArray(),
-            Kpis = new[]
-            {
-                new ManagerKpi(
-                    "Doanh thu gộp",
-                    Money.Vnd(gross),
-                    GrowthText(gross, previousGross),
-                    gross >= previousGross ? "success" : "warning",
-                    "chart"),
-                new ManagerKpi(
-                    "Vé đã xuất",
-                    issuedCount.ToString("N0", ViCulture),
-                    previousIssued == 0
-                        ? "Tính theo Ngày phát hành trong kỳ"
-                        : $"Kỳ trước: {previousIssued} vé",
-                    "success",
-                    "ticket"),
-                new ManagerKpi(
-                    "Tỷ lệ hủy đặt chỗ",
-                    PercentText(cancelRate),
-                    $"{canceledBookings} / {periodBookings.Count} đặt chỗ tạo trong kỳ",
-                    cancelRate > 5m ? "warning" : "success",
-                    "x"),
-                new ManagerKpi(
-                    "Tỷ lệ vé hoàn",
-                    PercentText(refundRate),
-                    $"{filteredRefunds.Count} giao dịch / {issuedCount} vé đã xuất",
-                    filteredRefunds.Count > 0 ? "warning" : "success",
-                    "undo")
-            },
-            TrendSubtitle = $"6 tháng gần nhất · Đơn vị: tỷ VND",
+            PeriodValue = $"{from:dd/MM/yyyy} – {to.AddDays(-1):dd/MM/yyyy}",
+            PeriodError = periodError,
+            AirlineValue = airline ?? AllAirlines,
+            RouteValue = route ?? AllRoutes,
+            FlightValue = flight ?? string.Empty,
+            AirlineOptions = new[] { new ManagerSelectOption(string.Empty, T(AllAirlines, "All airlines"), airline is null) }
+                .Concat(airlineNames.Select(name => new ManagerSelectOption(name, name, name == airline))).ToArray(),
+            RouteOptions = new[] { new ManagerSelectOption(string.Empty, T(AllRoutes, "All routes"), route is null) }
+                .Concat(routes.Select(ThongKeBUS.TenTuyen).Distinct().Select(label => new ManagerSelectOption(label, label, label == route))).ToArray(),
+            Kpis =
+            [
+                new(T("Doanh thu gộp", "Gross revenue"), Money.Vnd(gross), GrowthText(gross, report.DaThuKyTruoc),
+                    gross >= report.DaThuKyTruoc ? "success" : "warning", "chart"),
+                new(T("Thu ròng", "Net collections"), Money.Vnd(report.ThuRong), T($"Đã hoàn {Money.Vnd(report.DaHoan)} · {report.SoGiaoDichHoan} giao dịch", $"Refunded {Money.Vnd(report.DaHoan)} · {report.SoGiaoDichHoan} transactions"),
+                    report.ThuRong >= 0 ? "success" : "warning", "wallet"),
+                new(T("Vé đã xuất", "Tickets issued"), report.VeDaXuat.ToString("N0", ViCulture), T($"Kỳ trước: {report.VeDaXuatKyTruoc} vé", $"Previous period: {report.VeDaXuatKyTruoc} tickets"), "success", "ticket"),
+                new(T("Tỷ lệ hủy đặt chỗ", "Booking cancellation rate"), PercentText(cancelRate), T($"{canceled} / {bookings} đặt chỗ toàn hệ thống", $"{canceled} / {bookings} bookings system-wide"),
+                    cancelRate > 5m ? "warning" : "success", "x")
+            ],
+            TrendSubtitle = T("6 tháng · Đơn vị: tỷ VND", "6 months · Unit: billion VND"),
             Bars = bars,
-            AirlineSubtitle = $"Kỳ báo cáo · Tổng {Money.Vnd(airlineTotal)}",
+            AirlineSubtitle = T($"Kỳ báo cáo · Tổng đã thu {Money.Vnd(gross)}", $"Reporting period · Total collected {Money.Vnd(gross)}"),
             Airlines = airlines,
-            RoutesSubtitle = "Doanh thu vé và dịch vụ trước hoàn tiền · Đơn vị tiền tệ: VND",
+            RoutesSubtitle = T("Thu và hoàn theo ngày ghi nhận (UTC+7) · VND", "Collections and refunds by recording date (UTC+7) · VND"),
             Routes = routeRows,
-            Note =
-                $"Cơ sở: {periodBookings.Count} đặt chỗ tạo trong kỳ, {canceledBookings} đơn hủy / hết hạn; " +
-                $"{issuedCount} vé đã xuất, {filteredRefunds.Count} giao dịch hoàn thành công. " +
-                "Tiền hoàn chỉ tính giao dịch đã xác nhận thành công; doanh thu theo tuyến lấy theo vé đầu tiên của đặt chỗ."
+            Flights = flightRows,
+            Note = T("Thu và hoàn tính theo giao dịch thành công bằng VND. Đơn nhiều chặng được phân bổ theo giá và phí trên vé của từng chuyến.", "Totals use successful transactions in VND. Multi-segment bookings are allocated by the fare and fees of each flight ticket.")
         };
     }
 
-    private async Task<List<PaymentFact>> LoadPaymentFactsAsync(
-        DateTimeOffset from,
-        DateTimeOffset toExclusive,
-        CancellationToken cancellationToken)
-    {
-        var fromUtc = from.ToUniversalTime();
-        var toUtc = toExclusive.ToUniversalTime();
-        var rows = await dbContext.ThanhToans.AsNoTracking()
-            .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
-            .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
-            .Include(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.HangHangKhong)
-            .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong
-                && x.NgayTao >= fromUtc
-                && x.NgayTao < toUtc)
-            .ToListAsync(cancellationToken);
+    private static ManagerRouteRevenue FormatReportRow(string route, int tickets, decimal gross, decimal refunded, bool isTotal = false) =>
+        new(route, tickets.ToString("N0", ViCulture), Money.Vnd(gross), Money.Vnd(refunded), Money.Vnd(gross - refunded), isTotal);
 
-        return rows.Select(payment =>
-        {
-            var ve = payment.DatVe.Ves.OrderBy(x => x.Id).FirstOrDefault();
-            return new PaymentFact(
-                payment.NgayTao,
-                payment.SoTien,
-                RouteOf(ve),
-                AirlineOf(ve));
-        }).ToList();
-    }
-
-    private async Task<List<RefundFact>> LoadRefundFactsAsync(
-        DateTimeOffset from,
-        DateTimeOffset toExclusive,
-        CancellationToken cancellationToken)
-    {
-        var fromUtc = from.ToUniversalTime();
-        var toUtc = toExclusive.ToUniversalTime();
-        var rows = await dbContext.HoanTiens.AsNoTracking()
-            .Include(x => x.ThanhToan).ThenInclude(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
-            .Include(x => x.ThanhToan).ThenInclude(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
-            .Include(x => x.ThanhToan).ThenInclude(x => x.DatVe).ThenInclude(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.HangHangKhong)
-            .Where(x => x.TrangThai == TrangThaiHoanTien.ThanhCong
-                && x.NgayHoanTat != null
-                && x.NgayHoanTat >= fromUtc
-                && x.NgayHoanTat < toUtc)
-            .ToListAsync(cancellationToken);
-
-        return rows.Select(refund =>
-        {
-            var ve = refund.ThanhToan.DatVe.Ves.OrderBy(x => x.Id).FirstOrDefault();
-            return new RefundFact(
-                refund.NgayHoanTat ?? refund.NgayTao,
-                refund.SoTien,
-                RouteOf(ve),
-                AirlineOf(ve));
-        }).ToList();
-    }
-
-    private async Task<List<TicketFact>> LoadIssuedTicketFactsAsync(
-        DateTimeOffset from,
-        DateTimeOffset toExclusive,
-        CancellationToken cancellationToken)
-    {
-        var fromUtc = from.ToUniversalTime();
-        var toUtc = toExclusive.ToUniversalTime();
-        var rows = await dbContext.Ves.AsNoTracking()
-            .Include(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
-            .Include(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
-            .Include(x => x.ChuyenBay).ThenInclude(x => x.HangHangKhong)
-            .Where(x => x.NgayPhatHanh != null
-                && x.NgayPhatHanh >= fromUtc
-                && x.NgayPhatHanh < toUtc)
-            .ToListAsync(cancellationToken);
-
-        return rows.Select(ve => new TicketFact(RouteOf(ve), AirlineOf(ve))).ToList();
-    }
-
-    private static string RouteOf(Ve? ve) =>
-        ve?.ChuyenBay?.TuyenBay is { } route
-            ? RouteLabel(route)
-            : "Khác";
-
-    private static string AirlineOf(Ve? ve) =>
-        ve?.ChuyenBay?.HangHangKhong?.TenHang
-        ?? (ve?.ChuyenBay != null ? FlightMapping.AirlineNameFor(ve.ChuyenBay.SoHieu) : "Khác");
-
-    private static string RouteLabel(TuyenBay route) =>
-        $"{route.SanBayDi.MaSanBay} ↔ {route.SanBayDen.MaSanBay}";
 
     private static bool IsAllValue(string? value, string allText) =>
         string.IsNullOrWhiteSpace(value)
@@ -1570,7 +1295,7 @@ public class ManagerController(
     {
         if (previous <= 0)
         {
-            return current > 0 ? "Kỳ trước không có doanh thu" : "Chưa có doanh thu trong kỳ";
+            return current > 0 ? T("Kỳ trước không có doanh thu", "No revenue in the previous period") : T("Chưa có doanh thu trong kỳ", "No revenue during this period");
         }
 
         var percent = (current - previous) * 100m / previous;
@@ -1585,13 +1310,13 @@ public class ManagerController(
         from = default;
         toExclusive = default;
         var text = (value ?? string.Empty).Trim();
-        if (text.Length == 0)
+        if (text.Length is 0 or > 42)
         {
             return false;
         }
 
         var dateMatches = Regex.Matches(text, @"\d{1,2}/\d{1,2}/\d{4}");
-        if (dateMatches.Count >= 1)
+        if (dateMatches.Count is 1 or 2)
         {
             var first = dateMatches[0].Value;
             if (!FlightMapping.TryParseDate(first, out var startDate))
@@ -1612,6 +1337,7 @@ public class ManagerController(
             {
                 (startDate, endDate) = (endDate, startDate);
             }
+            if (startDate.Year <= 1 || endDate.Year >= 9999) return false;
 
             from = new DateTimeOffset(startDate.ToDateTime(TimeOnly.MinValue), Vn);
             toExclusive = new DateTimeOffset(endDate.ToDateTime(TimeOnly.MinValue), Vn).AddDays(1);
@@ -1623,6 +1349,7 @@ public class ManagerController(
         var match = yearMonth.Success ? yearMonth : monthYear;
         if (match.Success
             && int.TryParse(match.Groups["year"].Value, out var year)
+            && year is >= 2 and <= 9998
             && int.TryParse(match.Groups["month"].Value, out var month)
             && month is >= 1 and <= 12)
         {
@@ -1634,21 +1361,16 @@ public class ManagerController(
         return false;
     }
 
-    private sealed record PaymentFact(DateTimeOffset OccurredAt, decimal Amount, string Route, string Airline);
-
-    private sealed record RefundFact(DateTimeOffset OccurredAt, decimal Amount, string Route, string Airline);
-
-    private sealed record TicketFact(string Route, string Airline);
-
     private static ManagerCancelFlightDialogViewModel BuildCancelDialog(ChuyenBayDTO flight, string dateText) => new()
     {
         Title = $"Xác nhận hủy chuyến {flight.SoHieu}?",
         Subtitle = $"Lịch bay & tồn chỗ / {flight.SoHieu} · {ChuyenBayBUS.HienThiTrangThai(ParseStatus(flight.TrangThai))}",
         FlightValue = $"{flight.SoHieu} · {FlightMapping.AirlineNameFor(flight.SoHieu)} · " +
                       $"{flight.MaSanBayDi} → {flight.MaSanBayDen}",
-        DepartureValue = $"{dateText} · {FlightMapping.DisplayTime(flight.GioKhoiHanh)} (UTC+7)",
+        DepartureValue = $"{FlightMapping.DisplayDate(flight.GioKhoiHanh)} · {FlightMapping.DisplayTime(flight.GioKhoiHanh)} (UTC+7)",
         SeatsValue = $"{flight.SoGheDaBan} / {flight.SoGheDangGiu}",
         ImpactTitle = $"Ảnh hưởng đến hành khách trên {flight.SoGheDaBan} ghế đã bán",
+        MessageValue = $"Chuyến {flight.SoHieu} ngày {FlightMapping.DisplayDate(flight.GioKhoiHanh)} đã bị hủy. AeroViet sẽ hỗ trợ phương án cho đặt chỗ bị ảnh hưởng.",
         CancelHref = $"/quan-ly/lich-bay?ngay={Uri.EscapeDataString(dateText)}&chon={flight.Id}"
     };
 
@@ -1718,13 +1440,15 @@ public class ManagerController(
         }
 
         var parts = value.Split(['/', '-', '–', '→'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length < 2)
+        if (parts.Length != 2)
         {
             return false;
         }
 
         return TimeSpan.TryParse(parts[0], CultureInfo.InvariantCulture, out start)
-            && TimeSpan.TryParse(parts[1], CultureInfo.InvariantCulture, out end);
+            && TimeSpan.TryParse(parts[1], CultureInfo.InvariantCulture, out end)
+            && start >= TimeSpan.Zero && start < TimeSpan.FromDays(1)
+            && end >= TimeSpan.Zero && end < TimeSpan.FromDays(1);
     }
 
     private static AirlineTicketing.Domain.TrangThaiChuyenBay ParseStatus(string value) =>

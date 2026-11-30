@@ -8,6 +8,5 @@
 .env
 .env.*
 docs/
-scripts/
-AirlineTicketing.Tests/
 **/App_Data/
+output/

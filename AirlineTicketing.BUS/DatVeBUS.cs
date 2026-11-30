@@ -47,7 +47,7 @@ public sealed class DatVeBUS(
                 if (group.Select(x => ChuanHoaGhe(x.SoGhe)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != group.Count())
                     throw new NgoaiLeNghiepVu("TRUNG_GHE_TRONG_YEU_CAU", "Một ghế không thể cấp cho hai hành khách.");
                 var active = await dbContext.Ves.CountAsync(x => x.ChuyenBayId == group.Key &&
-                    (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh), cancellationToken);
+                    x.SoGhe != "" && x.SoGhe != "" && (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh), cancellationToken);
                 if (active + group.Count() > flight.MayBay.SoGhe)
                     throw new NgoaiLeNghiepVu("CHUYEN_BAY_HET_CHO", "Chuyến bay không còn đủ chỗ.");
             }

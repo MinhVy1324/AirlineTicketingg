@@ -1,20 +1,157 @@
-using AirlineTicketing.DAL;
+using AirlineTicketing.BUS;
 using AirlineTicketing.Domain;
 using AirlineTicketing.Web.Infrastructure;
+using AirlineTicketing.Web.Infrastructure.Email;
 using AirlineTicketing.Web.ViewModels;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
+using System.ComponentModel.DataAnnotations;
+using System.Net;
 using System.Security.Claims;
+using System.Text.RegularExpressions;
+using static AirlineTicketing.Web.Infrastructure.UiLanguage;
 
 namespace AirlineTicketing.Web.Controllers;
 
 [AllowAnonymous]
-public class AccountController(AppDbContext db) : Controller
+public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDeliveryQueue emailQueue,
+    ILogger<AccountController> logger) : Controller
 {
+    private const string ResetPurpose = "reset";
+
+    [HttpGet("/dang-ky")]
+    public IActionResult Register() => User.Identity?.IsAuthenticated == true
+        ? RedirectToAction(nameof(Login))
+        : View(new RegisterViewModel());
+
+    [HttpPost("/dang-ky")]
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting(AppRateLimits.AccountLinks)]
+    public async Task<IActionResult> Register(RegisterViewModel form, CancellationToken ct)
+    {
+        if (User.Identity?.IsAuthenticated == true) return RedirectToAction(nameof(Login));
+        form.Username = form.Username?.Trim() ?? "";
+        if (!Regex.IsMatch(form.Username, @"\A[A-Za-z0-9][A-Za-z0-9._-]{2,49}\z"))
+            form.Error = T("Tên đăng nhập cần 3–50 ký tự gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.",
+                "Use 3–50 letters, digits, periods, underscores or hyphens, starting with a letter or digit.");
+        else if (!ValidPassword(form.Password))
+            form.Error = T("Mật khẩu cần từ 12 đến 128 ký tự.", "Use a password between 12 and 128 characters.");
+        else if (!await accounts.TaoKhachHangAsync(form.Username, form.Password!, ct))
+            form.Error = T("Tên đăng nhập đã được sử dụng.", "That username is already taken.");
+        else
+        {
+            TempData["AccountMessage"] = T("Đã tạo tài khoản. Đăng nhập để hoàn thiện hồ sơ.",
+                "Account created. Sign in to complete your profile.");
+            return RedirectToAction(nameof(Login));
+        }
+        return View(form);
+    }
+
+    [HttpGet("/quen-mat-khau")]
+    public IActionResult ForgotPassword() => View("RequestLink", new AccountFormViewModel());
+
+    [HttpPost("/quen-mat-khau")]
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting(AppRateLimits.AccountLinks)]
+    public Task<IActionResult> ForgotPassword(AccountFormViewModel form, CancellationToken ct) => RequestLinkAsync(form, ct);
+
+    [HttpGet("/dang-ky/xac-nhan")]
+    public IActionResult OldRegistrationLink() => RedirectToAction(nameof(Register));
+
+    [HttpGet("/dat-lai-mat-khau")]
+    public Task<IActionResult> ResetPassword(string? token, CancellationToken ct) =>
+        PasswordFormAsync(new AccountFormViewModel { Token = token }, false, ct);
+
+    [HttpPost("/dat-lai-mat-khau")]
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting(AppRateLimits.AccountLinks)]
+    public Task<IActionResult> ResetPassword(AccountFormViewModel form, CancellationToken ct) =>
+        PasswordFormAsync(form, true, ct);
+
+    private async Task<IActionResult> RequestLinkAsync(AccountFormViewModel form, CancellationToken ct)
+    {
+        form.Email = form.Email?.Trim().ToLowerInvariant() ?? "";
+        if (form.Email.Length is < 3 or > 254 || form.Email.Any(char.IsWhiteSpace)
+            || !new EmailAddressAttribute().IsValid(form.Email))
+        {
+            form.Error = T("Vui lòng nhập địa chỉ email hợp lệ.", "Enter a valid email address.");
+            return View("RequestLink", form);
+        }
+
+        var account = await accounts.TimTheoEmailAsync(form.Email, ct);
+        var proof = account is { VaiTro: VaiTro.KhachHang, TrangThai: TrangThaiTaiKhoan.HoatDong }
+            && !account.UsesUsernameRegistration()
+            ? new AccountLinks.Proof(account.Email, account.Id, AccountLinks.Credential(account.MatKhauHash))
+            : null;
+        if (proof is not null)
+        {
+            var link = links.Create(ResetPurpose, "/dat-lai-mat-khau", proof);
+            var title = T("Đặt lại mật khẩu AeroViet", "Reset your AeroViet password");
+            var expiry = T(
+                $"Liên kết có hiệu lực trong {AccountLinks.LifetimeMinutes} phút.",
+                $"The link is valid for {AccountLinks.LifetimeMinutes} minutes.");
+            var continueText = T("Tiếp tục", "Continue");
+            var ignoreText = T("Bỏ qua thư này nếu bạn không yêu cầu.", "Ignore this email if you did not request it.");
+            try
+            {
+                await emailQueue.QueueAccountAsync(new EmailMessage
+                {
+                    To = proof.Email,
+                    Subject = title,
+                    HtmlBody = $"<p>{title}</p><p><a href=\"{WebUtility.HtmlEncode(link)}\">{continueText}</a></p><p>{expiry} {ignoreText}</p>",
+                    TextBody = $"{title}\n{link}\n{expiry}"
+                }, DateTimeOffset.UtcNow.AddMinutes(AccountLinks.LifetimeMinutes).AddSeconds(-30), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning("Không gửi được email tài khoản ({Purpose}, {ErrorType}).", ResetPurpose, ex.GetType().Name);
+            }
+        }
+        return View("RequestLink", new AccountFormViewModel { Sent = true });
+    }
+
+    private async Task<IActionResult> PasswordFormAsync(AccountFormViewModel form, bool submit, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["Referrer-Policy"] = "no-referrer";
+        var proof = links.Read(ResetPurpose, form.Token);
+        if (proof is null) return InvalidPasswordLink(form);
+        form.Email = proof.Email;
+        var account = await accounts.TimTheoEmailAsync(proof.Email, ct);
+        if (!MatchesResetAccount(account, proof))
+            return InvalidPasswordLink(form);
+        if (!submit) return View("SetPassword", form);
+
+        if (!ValidPassword(form.Password))
+            form.Error = T("Mật khẩu cần từ 12 đến 128 ký tự.", "Use a password between 12 and 128 characters.");
+        else if (form.Password != form.ConfirmPassword)
+            form.Error = T("Hai mật khẩu chưa khớp.", "Your passwords do not match.");
+        if (form.Error is not null) return View("SetPassword", form);
+
+        if (!await accounts.DatLaiMatKhauAsync(account!, form.Password!, ct))
+            return InvalidPasswordLink(form);
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        TempData["AccountMessage"] = T("Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.", "Your password was reset. Sign in using your new password.");
+        return RedirectToAction(nameof(Login));
+    }
+
+    private static bool MatchesResetAccount(TaiKhoan? account, AccountLinks.Proof proof) =>
+        account is { VaiTro: VaiTro.KhachHang, TrangThai: TrangThaiTaiKhoan.HoatDong }
+        && !account.UsesUsernameRegistration()
+        && account.Id == proof.AccountId && AccountLinks.Credential(account.MatKhauHash) == proof.Credential;
+
+    private static bool ValidPassword(string? password) =>
+        password is { Length: >= 12 and <= 128 } && !string.IsNullOrWhiteSpace(password);
+
+    private IActionResult InvalidPasswordLink(AccountFormViewModel form)
+    {
+        form.InvalidLink = true;
+        form.Token = null;
+        return View("SetPassword", form);
+    }
     [HttpGet("/dang-nhap")]
     public IActionResult Login(string? returnUrl = null, bool tuChoi = false)
     {
@@ -26,7 +163,7 @@ public class AccountController(AppDbContext db) : Controller
         return View(new LoginViewModel
         {
             ReturnUrl = returnUrl,
-            ErrorMessage = tuChoi ? "Bạn không có quyền truy cập khu vực này." : null,
+            ErrorMessage = tuChoi ? T("Bạn không có quyền truy cập khu vực này.", "You do not have permission to access this area.") : null,
             Email = string.Empty,
             Password = string.Empty
         });
@@ -41,28 +178,17 @@ public class AccountController(AppDbContext db) : Controller
 
         if (string.IsNullOrWhiteSpace(model.Email) || string.IsNullOrWhiteSpace(model.Password))
         {
-            model.ErrorMessage = "Vui lòng nhập tên đăng nhập/email và mật khẩu.";
+            model.ErrorMessage = T("Vui lòng nhập tên đăng nhập/email và mật khẩu.", "Enter your username or email and your password.");
             model.Password = string.Empty;
             return View(model);
         }
 
-        var identifier = model.Email.ToLowerInvariant();
-        var account = await db.TaiKhoans
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.TenDangNhap.ToLower() == identifier || x.Email.ToLower() == identifier, ct);
-
-        if (account is null || !PasswordHelper.Verify(model.Password, account.MatKhauHash))
+        var login = await accounts.DangNhapAsync(model.Email, model.Password, RemoteIp, ct);
+        if (login.TaiKhoan is not { } account)
         {
-            await WriteAuditAsync(null, model.Email, "Khách", "Đăng nhập thất bại", model.Email, KetQuaNhatKy.ThatBai, "Sai tên đăng nhập hoặc mật khẩu.", ct);
-            model.ErrorMessage = "Tên đăng nhập/email hoặc mật khẩu không đúng.";
-            model.Password = string.Empty;
-            return View(model);
-        }
-
-        if (account.TrangThai == TrangThaiTaiKhoan.BiKhoa)
-        {
-            await WriteAuditAsync(account.Id, account.HoTen, account.VaiTro.ToString(), "Đăng nhập bị chặn", account.TenDangNhap, KetQuaNhatKy.ThatBai, "Tài khoản đã bị khóa.", ct);
-            model.ErrorMessage = "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.";
+            model.ErrorMessage = login.BiKhoa
+                ? T("Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.", "Your account is locked. Contact an administrator.")
+                : T("Tên đăng nhập/email hoặc mật khẩu không đúng.", "The username, email, or password is incorrect.");
             model.Password = string.Empty;
             return View(model);
         }
@@ -72,24 +198,15 @@ public class AccountController(AppDbContext db) : Controller
             new(ClaimTypes.NameIdentifier, account.Id.ToString()),
             new(ClaimTypes.Name, account.TenDangNhap),
             new("display_name", account.HoTen),
-            new(ClaimTypes.Email, account.Email),
-            new(ClaimTypes.Role, account.VaiTro.ToString())
+            new(ClaimTypes.Role, account.VaiTro.ToString()),
+            new(AccountLinks.CredentialClaim, AccountLinks.Credential(account.MatKhauHash))
         };
+        if (account.UsesUsernameRegistration()) claims.Add(new(AccountLinks.UsernameAccountClaim, "true"));
+        else claims.Add(new(ClaimTypes.Email, account.Email));
 
-        // Tài khoản khách hàng được seed chưa gắn hồ sơ KhachHang; tự liên kết theo email
-        // để trang "Vé của tôi" chỉ hiển thị đúng đặt chỗ của khách đang đăng nhập.
-        var khachHangId = account.KhachHangId;
-        if (account.VaiTro == VaiTro.KhachHang && !khachHangId.HasValue)
+        if (account.KhachHangId is int khachHangId)
         {
-            var email = account.Email.Trim().ToLowerInvariant();
-            var linked = await db.KhachHangs.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Email.ToLower() == email, ct);
-            if (linked is not null) khachHangId = linked.Id;
-        }
-
-        if (khachHangId.HasValue)
-        {
-            claims.Add(new Claim("khach_hang_id", khachHangId.Value.ToString()));
+            claims.Add(new Claim("khach_hang_id", khachHangId.ToString()));
         }
 
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
@@ -102,17 +219,10 @@ public class AccountController(AppDbContext db) : Controller
 
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), authProps);
 
-        // Update last login (tracked in a separate lightweight operation)
-        var tracked = await db.TaiKhoans.FirstAsync(x => x.Id == account.Id, ct);
-        tracked.LanDangNhapCuoi = DateTimeOffset.UtcNow;
-        if (khachHangId.HasValue && !tracked.KhachHangId.HasValue)
-        {
-            tracked.KhachHangId = khachHangId;
-        }
-        await db.SaveChangesAsync(ct);
-        await WriteAuditAsync(account.Id, account.HoTen, account.VaiTro.ToString(), "Đăng nhập", account.TenDangNhap, KetQuaNhatKy.ThanhCong, null, ct);
-
         var role = account.VaiTro.ToString();
+        if (account.NeedsProfile())
+            return RedirectToAction(nameof(ProfileController.Index), "Profile",
+                new { returnUrl = Url.IsLocalUrl(model.ReturnUrl) ? model.ReturnUrl : null });
         if (!string.IsNullOrWhiteSpace(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl))
         {
             // Prevent cross-area open redirects in practice: only allow safe local URLs.
@@ -133,28 +243,13 @@ public class AccountController(AppDbContext db) : Controller
     {
         if (User.Identity?.IsAuthenticated == true)
         {
-            await WriteAuditAsync(User.TaiKhoanId(), User.DisplayName(), User.FindFirstValue(ClaimTypes.Role) ?? "Khách", "Đăng xuất", User.Identity.Name ?? "", KetQuaNhatKy.ThanhCong, null, ct);
+            await accounts.GhiNhatKyAsync(User.TaiKhoanId(), User.DisplayName(), User.FindFirstValue(ClaimTypes.Role) ?? "Khách",
+                "Đăng xuất", User.Identity.Name ?? "", KetQuaNhatKy.ThanhCong, RemoteIp, null, ct);
         }
 
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return RedirectToAction(nameof(Login));
     }
 
-    private async Task WriteAuditAsync(int? taiKhoanId, string ten, string vaiTro, string hanhDong, string doiTuong, KetQuaNhatKy ketQua, string? chiTiet, CancellationToken ct)
-    {
-        db.NhatKyHoatDongs.Add(new NhatKyHoatDong
-        {
-            MaNhatKy = $"LOG-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}",
-            TaiKhoanId = taiKhoanId,
-            TenNguoiDung = ten,
-            VaiTro = vaiTro,
-            HanhDong = hanhDong,
-            DoiTuong = doiTuong,
-            KetQua = ketQua,
-            ChiTiet = chiTiet,
-            DiaChiIp = HttpContext.Connection.RemoteIpAddress?.ToString(),
-            ThoiGian = DateTimeOffset.UtcNow
-        });
-        await db.SaveChangesAsync(ct);
-    }
+    private string? RemoteIp => HttpContext.Connection.RemoteIpAddress?.ToString();
 }

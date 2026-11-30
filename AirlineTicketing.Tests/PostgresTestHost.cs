@@ -1,6 +1,8 @@
 using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.Web.Infrastructure;
+using AirlineTicketing.Web.Infrastructure.Email;
+using AirlineTicketing.Web.Infrastructure.Payments;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -8,6 +10,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace AirlineTicketing.Tests;
 
@@ -28,17 +31,19 @@ internal sealed class PostgresTestHost : IAsyncDisposable
     }
 
     public TestData Data { get; }
+    public string OutboxPath => Path.Combine(_temporaryRoot, "outbox");
 
-    public static async Task<PostgresTestHost> CreateAsync()
+    public static async Task<PostgresTestHost> CreateAsync(bool useCookieAuth = false,
+        VnpayOptions? vnpay = null, HttpMessageHandler? vnpayHandler = null)
     {
         var connection = PostgresTestConnection.Require();
         var data = await TestDataSeeder.SeedAsync(connection);
         var root = Path.Combine(Path.GetTempPath(), "airline-ticketing-tests", Guid.NewGuid().ToString("N"));
-        var factory = new TestApplicationFactory(connection, root);
+        var factory = new TestApplicationFactory(connection, root, useCookieAuth, vnpay, vnpayHandler);
         return new PostgresTestHost(factory, root, data);
     }
 
-    public HttpClient CreateClient(string? role = null, string? email = null, int? khachHangId = null)
+    public HttpClient CreateClient(string? role = null, string? email = null, int? khachHangId = null, int? taiKhoanId = null)
     {
         var client = _factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -60,6 +65,8 @@ internal sealed class PostgresTestHost : IAsyncDisposable
             client.DefaultRequestHeaders.Add(
                 TestAuthenticationHandler.KhachHangIdHeader, khachHangId.Value.ToString());
         }
+        if (taiKhoanId.HasValue)
+            client.DefaultRequestHeaders.Add(TestAuthenticationHandler.TaiKhoanIdHeader, taiKhoanId.Value.ToString());
 
         return client;
     }
@@ -83,7 +90,8 @@ internal sealed class PostgresTestHost : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    private sealed class TestApplicationFactory(string connection, string temporaryRoot)
+    private sealed class TestApplicationFactory(string connection, string temporaryRoot, bool useCookieAuth,
+        VnpayOptions? vnpay, HttpMessageHandler? vnpayHandler)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -104,12 +112,37 @@ internal sealed class PostgresTestHost : IAsyncDisposable
                     ["ConnectionStrings:DefaultConnection"] = connection,
                     ["DataProtection:KeysPath"] = keysPath,
                     ["Email:OutboxPath"] = outboxPath,
+                    ["Email:Enabled"] = "false",
+                    ["Email:RunWorker"] = useCookieAuth.ToString(),
+                    ["Email:PollSeconds"] = "1",
+                    ["Auth:PublicBaseUrl"] = "http://127.0.0.1:8080",
+                    ["Promotion:EndsAt"] = DateTimeOffset.UtcNow.AddYears(1).ToString("O"),
                     ["Database:ApplyMigrationsOnStartup"] = "false"
                 });
             });
 
             builder.ConfigureTestServices(services =>
             {
+                if (vnpay is not null)
+                {
+                    services.Configure<VnpayOptions>(options =>
+                    {
+                        options.Enabled = vnpay.Enabled;
+                        options.MerchantCode = vnpay.MerchantCode;
+                        options.HashSecret = vnpay.HashSecret;
+                        options.PublicBaseUrl = vnpay.PublicBaseUrl;
+                    });
+                }
+                // Always intercept the vendor API in tests, even if test setup misses a fake response.
+                services.AddHttpClient<VnpayClient>().ConfigurePrimaryHttpMessageHandler(
+                    () => vnpayHandler ?? new RejectExternalVnpayRequests());
+                var demoWorker = services.FirstOrDefault(service => service.ServiceType == typeof(IHostedService)
+                    && service.ImplementationType == typeof(DemoFlightScheduleWorker));
+                if (demoWorker is not null) services.Remove(demoWorker);
+                if (useCookieAuth) return;
+                var emailWorker = services.FirstOrDefault(service => service.ServiceType == typeof(IHostedService)
+                    && service.ImplementationType == typeof(EmailDeliveryWorker));
+                if (emailWorker is not null) services.Remove(emailWorker);
                 services.AddAuthentication(options =>
                 {
                     options.DefaultScheme = TestAuthenticationHandler.SchemeName;
@@ -120,6 +153,12 @@ internal sealed class PostgresTestHost : IAsyncDisposable
                     TestAuthenticationHandler.SchemeName, _ => { });
             });
         }
+    }
+
+    private sealed class RejectExternalVnpayRequests : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            throw new InvalidOperationException("VNPAY API calls must be intercepted in integration tests.");
     }
 }
 
@@ -163,21 +202,31 @@ internal static class TestDataSeeder
         };
 
         var departure = now.AddDays(30);
+        var airportCodes = (await db.SanBays.Select(x => x.MaSanBay).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string NextAirportCode()
+        {
+            string code;
+            do { code = MaSanBayNgauNhien(); } while (!airportCodes.Add(code));
+            return code;
+        }
+        string airlineCode;
+        do { airlineCode = Guid.NewGuid().ToString("N")[..5].ToUpperInvariant(); }
+        while (await db.Set<HangHangKhong>().AnyAsync(x => x.MaHang == airlineCode));
         var flight = new ChuyenBay
         {
-            SoHieu = $"AV{marker[..5]}",
+            SoHieu = $"AV{marker}",
             TuyenBay = new TuyenBay
             {
                 SanBayDi = new SanBay
                 {
-                    MaSanBay = MaSanBayNgauNhien(),
+                    MaSanBay = NextAirportCode(),
                     TenSanBay = "Sân bay Nội Bài",
                     ThanhPho = "Hà Nội",
                     QuocGia = "Việt Nam"
                 },
                 SanBayDen = new SanBay
                 {
-                    MaSanBay = MaSanBayNgauNhien(),
+                    MaSanBay = NextAirportCode(),
                     TenSanBay = "Sân bay Tân Sơn Nhất",
                     ThanhPho = "TP. Hồ Chí Minh",
                     QuocGia = "Việt Nam"
@@ -186,7 +235,7 @@ internal static class TestDataSeeder
             },
             HangHangKhong = new HangHangKhong
             {
-                MaHang = $"H{marker[..4]}",
+                MaHang = airlineCode,
                 TenHang = "AeroViet Test",
                 QuocGia = "Việt Nam"
             },

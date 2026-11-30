@@ -7,8 +7,7 @@ namespace AirlineTicketing.Web.Infrastructure.Email;
 
 /// <summary>
 /// Gửi email qua máy chủ SMTP khi <c>Email:Enabled</c> bật và có <c>Email:Host</c>.
-/// Không dùng cho production quy mô lớn (SmtpClient không có hàng đợi/retry),
-/// nhưng đủ cho đồ án và có thể thay bằng dịch vụ giao vận khi cần.
+/// Hàng đợi và lịch gửi lại được duy trì riêng bởi EmailDeliveryWorker.
 /// </summary>
 public sealed class SmtpEmailSender(
     IOptions<EmailOptions> options,
@@ -48,6 +47,8 @@ public sealed class SmtpEmailSender(
         };
 
         mail.To.Add(new MailAddress(message.To, message.ToName, Encoding.UTF8));
+        if (message.DeliveryId is Guid deliveryId)
+            mail.Headers["Message-ID"] = $"<{deliveryId:N}@aeroviet.vn>";
 
         if (message.Attachment is { } attachment)
         {

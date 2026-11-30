@@ -14,9 +14,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<KhachHang> KhachHangs => Set<KhachHang>();
     public DbSet<HanhKhach> HanhKhachs => Set<HanhKhach>();
     public DbSet<DatVe> DatVes => Set<DatVe>();
+    public DbSet<BienDongDatVe> BienDongDatVes => Set<BienDongDatVe>();
+    public DbSet<EmailDeliveryJob> EmailDeliveryJobs => Set<EmailDeliveryJob>();
     public DbSet<Ve> Ves => Set<Ve>();
     public DbSet<ThanhToan> ThanhToans => Set<ThanhToan>();
     public DbSet<HoanTien> HoanTiens => Set<HoanTien>();
+    public DbSet<ChungTuDoiSoat> ChungTuDoiSoats => Set<ChungTuDoiSoat>();
     public DbSet<LichSuDatVe> LichSuDatVes => Set<LichSuDatVe>();
     public DbSet<TaiKhoan> TaiKhoans => Set<TaiKhoan>();
     public DbSet<YeuCauDoiHoan> YeuCauDoiHoans => Set<YeuCauDoiHoan>();

@@ -1,9 +1,11 @@
 using AirlineTicketing.BUS;
 using AirlineTicketing.DTO;
 using AirlineTicketing.Web.ViewModels;
+using AirlineTicketing.Web.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using static AirlineTicketing.Web.Infrastructure.UiLanguage;
 
 namespace AirlineTicketing.Web.Controllers;
 
@@ -11,45 +13,25 @@ namespace AirlineTicketing.Web.Controllers;
 public sealed class ReservationsController(DatVeBUS datVeBUS, VeBUS veBUS) : Controller
 {
     [HttpGet("/dat-ve/tao")]
-    public IActionResult Create(int chuyenBayId, string? soGhe) => View(new CreateReservationViewModel
-    {
-        ChuyenBayId = chuyenBayId,
-        SoGhe = soGhe ?? string.Empty
-    });
+    public IActionResult Create(int chuyenBayId, string? soGhe) =>
+        RedirectToAction("Passengers", "Booking", new { flightId = chuyenBayId });
 
     [HttpPost("/dat-ve/tao")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(CreateReservationViewModel model, CancellationToken cancellationToken)
+    public IActionResult Create(CreateReservationViewModel model)
     {
-        if (!ModelState.IsValid) return View(model);
-        try
-        {
-            var result = await datVeBUS.TaoDatVeAsync(new TaoDatVeDTO
+        var name = (model.HoTenHanhKhach ?? "").Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        HttpContext.Session.SetString(BookingSession.Passenger, System.Text.Json.JsonSerializer.Serialize(
+            new PassengerFormModel
             {
-                NguoiLienHe = new KhachHangDTO
-                {
-                    HoTen = model.HoTenLienHe, Email = model.Email, SoDienThoai = model.SoDienThoai
-                },
-                Ves = [new TaoVeDTO
-                {
-                    ChuyenBayId = model.ChuyenBayId, SoGhe = model.SoGhe, HangVe = model.HangVe,
-                    HanhKhach = new HanhKhachDTO
-                    {
-                        HoTen = model.HoTenHanhKhach, NgaySinh = model.NgaySinh,
-                        QuocTich = model.QuocTich, SoHoChieu = model.SoHoChieu
-                    }
-                }]
-            }, User.Identity?.Name, cancellationToken);
-            TempData["BookingEmail"] = model.Email.Trim().ToLowerInvariant();
-            return RedirectToAction(nameof(Confirmation), new { maDatVe = result.MaDatVe });
-        }
-        catch (NgoaiLeNghiepVu exception)
-        {
-            ModelState.AddModelError(string.Empty, exception.Message);
-            return View(model);
-        }
+                LastName = name.ElementAtOrDefault(0) ?? "",
+                FirstName = name.ElementAtOrDefault(1) ?? "",
+                Gender = "Khác", DateOfBirth = model.NgaySinh?.ToString("dd/MM/yyyy") ?? "",
+                Nationality = model.QuocTich ?? "", IdentityNumber = model.SoHoChieu ?? "",
+                Email = model.Email ?? "", Phone = model.SoDienThoai ?? ""
+            }));
+        return RedirectToAction("Passengers", "Booking", new { flightId = model.ChuyenBayId });
     }
-
     [HttpGet("/dat-ve/xac-nhan/{maDatVe}")]
     public async Task<IActionResult> Confirmation(string maDatVe, CancellationToken cancellationToken)
     {
@@ -62,7 +44,7 @@ public sealed class ReservationsController(DatVeBUS datVeBUS, VeBUS veBUS) : Con
         }
         catch (NgoaiLeNghiepVu exception)
         {
-            TempData["BookingError"] = exception.Message;
+            TempData["BookingError"] = T(exception.Message, "No booking matches the verification details.");
             return RedirectToAction(nameof(Manage));
         }
     }
@@ -84,66 +66,33 @@ public sealed class ReservationsController(DatVeBUS datVeBUS, VeBUS veBUS) : Con
         }
         catch (NgoaiLeNghiepVu exception)
         {
-            model.Loi = exception.Message;
+            model.Loi = T(exception.Message, "No booking matches the verification details.");
         }
         return View(model);
     }
 
+    // Các URL cũ chuyển sang quy trình yêu cầu và phê duyệt, không đổi/hủy trực tiếp.
     [HttpPost("/quan-ly-dat-ve/huy")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Cancel(string maVe, string email, string lyDo,
-        CancellationToken cancellationToken)
+    public async Task<IActionResult> Cancel(string maVe, string email, string lyDo, CancellationToken cancellationToken)
     {
         var actorEmail = ResolveActorEmail(email);
-        if (actorEmail is null)
-        {
-            TempData["BookingError"] = "Vui lòng nhập email đặt chỗ để xác minh.";
-            return RedirectToAction(nameof(Manage));
-        }
-
+        if (actorEmail is null) return RedirectToAction(nameof(Manage));
         try
         {
-            var ticket = await veBUS.HuyVeAsync(new HuyVeDTO { MaVe = maVe, LyDo = lyDo },
-                actorEmail, User.Identity?.Name, cancellationToken);
-            TempData["BookingEmail"] = actorEmail;
-            return RedirectToAction(nameof(Confirmation), new { maDatVe = ticket.MaDatVe });
+            var ticket = await veBUS.TraCuuAsync(maVe, actorEmail, cancellationToken);
+            return RedirectToAction("RefundRequest", "Tickets", new { pnr = ticket.MaDatVe });
         }
-        catch (NgoaiLeNghiepVu exception)
+        catch (NgoaiLeNghiepVu)
         {
-            TempData["BookingError"] = exception.Message;
+            TempData["BookingError"] = T("Không tìm thấy vé khớp với thông tin xác minh.", "No ticket matches the verification details.");
             return RedirectToAction(nameof(Manage));
         }
     }
 
     [HttpPost("/quan-ly-dat-ve/doi")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Change(int veId, int chuyenBayMoiId, string soGheMoi,
-        string hangVeMoi, string email, string lyDo, CancellationToken cancellationToken)
-    {
-        var actorEmail = ResolveActorEmail(email);
-        if (actorEmail is null)
-        {
-            TempData["BookingError"] = "Vui lòng nhập email đặt chỗ để xác minh.";
-            return RedirectToAction(nameof(Manage));
-        }
-
-        try
-        {
-            var ticket = await veBUS.DoiVeAsync(new DoiVeDTO
-            {
-                VeId = veId, ChuyenBayMoiId = chuyenBayMoiId, SoGheMoi = soGheMoi,
-                HangVeMoi = hangVeMoi, LyDo = lyDo
-            }, actorEmail, User.Identity?.Name, cancellationToken);
-            TempData["BookingEmail"] = actorEmail;
-            return RedirectToAction(nameof(Confirmation), new { maDatVe = ticket.MaDatVe });
-        }
-        catch (NgoaiLeNghiepVu exception)
-        {
-            TempData["BookingError"] = exception.Message;
-            return RedirectToAction(nameof(Manage));
-        }
-    }
-
+    public IActionResult Change() => RedirectToAction("Index", "Tickets");
     /// <summary>
     /// Khách đã đăng nhập chỉ thao tác trên đặt chỗ gắn với email của chính tài khoản,
     /// không tin email do form gửi lên. Khách vãng lai vẫn xác minh bằng PNR + email.

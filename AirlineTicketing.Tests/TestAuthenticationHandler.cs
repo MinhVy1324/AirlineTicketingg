@@ -21,6 +21,7 @@ internal sealed class TestAuthenticationHandler(
     public const string RoleHeader = "X-Test-Role";
     public const string EmailHeader = "X-Test-Email";
     public const string KhachHangIdHeader = "X-Test-KhachHangId";
+    public const string TaiKhoanIdHeader = "X-Test-TaiKhoanId";
 
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -32,10 +33,11 @@ internal sealed class TestAuthenticationHandler(
 
         var email = Request.Headers[EmailHeader].ToString();
         var khachHangId = Request.Headers[KhachHangIdHeader].ToString();
+        var taiKhoanId = Request.Headers[TaiKhoanIdHeader].ToString();
 
         var claims = new List<Claim>
         {
-            new(ClaimTypes.NameIdentifier, "9999"),
+            new(ClaimTypes.NameIdentifier, int.TryParse(taiKhoanId, out _) ? taiKhoanId : "9999"),
             new(ClaimTypes.Name, string.IsNullOrWhiteSpace(email) ? $"test-{role}" : email),
             new("display_name", $"Test {role}"),
             new(ClaimTypes.Role, role)

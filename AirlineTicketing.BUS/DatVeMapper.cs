@@ -50,6 +50,9 @@ internal static class DatVeMapper
         TenThanhPhoDen = value.ChuyenBay?.TuyenBay?.SanBayDen?.ThanhPho ?? string.Empty,
         SoGhe = value.SoGhe,
         HangVe = value.HangVe,
+        LoaiHanhKhach = value.LoaiHanhKhach.ToString(),
+        HanhLyXachTayKg = value.HanhLyXachTayKg,
+        HanhLyKyGuiKg = value.HanhLyKyGuiKg,
         GiaVe = value.GiaVe,
         TrangThai = value.TrangThai.ToString(),
         HanhKhach = new HanhKhachDTO

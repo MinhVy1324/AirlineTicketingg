@@ -15,4 +15,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The active NghiepVuCoBan migration already creates TaiKhoans. -->
+    <Compile Remove="DbSeeder.cs;Migrations/20261101105057_AddTaiKhoanManagement*.cs" />
+  </ItemGroup>
 </Project>

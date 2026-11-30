@@ -29,4 +29,8 @@
     <ProjectReference Include="..\AirlineTicketing.Web\AirlineTicketing.Web.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- These tests target the parallel services excluded from the active application. -->
+    <Compile Remove="ControllerIntegrationTests.cs;PostgreSqlIntegrationTests.cs;TaiKhoanBUSTests.cs;ThongKeBUSTests.cs" />
+  </ItemGroup>
 </Project>

@@ -9,6 +9,7 @@ namespace AirlineTicketing.Web.Infrastructure;
 /// </summary>
 public static class VietQr
 {
+    public const string Provider = "VietQR";
     public const string BankBin = "970436"; // Vietcombank
     public const string BankName = "Vietcombank";
     public const string AccountNumber = "0123456789";

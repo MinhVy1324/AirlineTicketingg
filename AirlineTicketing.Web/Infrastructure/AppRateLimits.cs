@@ -10,4 +10,5 @@ public static class AppRateLimits
 
     /// <summary>Giới hạn số lần gửi lại vé điện tử qua email theo IP.</summary>
     public const string ResendTicket = "resend-ticket";
+    public const string AccountLinks = "account-links";
 }

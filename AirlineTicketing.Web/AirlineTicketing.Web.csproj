@@ -21,4 +21,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Remove="Controllers/BaoCaoController.cs;Controllers/DashboardController.cs;Controllers/QuanLyTaiKhoanController.cs;Controllers/ThanhToanController.cs;Demo/DemoCatalog.Manager.cs" />
+    <Content Remove="Views/BaoCao/**/*.cshtml;Views/Dashboard/**/*.cshtml;Views/QuanLyTaiKhoan/**/*.cshtml;Views/ThanhToan/**/*.cshtml;Views/Shared/_FeatureLayout.cshtml;Views/Account/_ViewStart.cshtml;Views/Account/AccessDenied.cshtml;Views/Account/ChangePassword.cshtml;Views/Account/Profile.cshtml" />
+  </ItemGroup>
 </Project>

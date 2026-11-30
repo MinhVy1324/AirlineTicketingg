@@ -5,13 +5,20 @@ using System.Threading.RateLimiting;
 using AirlineTicketing.DAL;
 using AirlineTicketing.DAL.Repositories;
 using AirlineTicketing.BUS;
+using AirlineTicketing.Domain;
 using AirlineTicketing.Web.Infrastructure;
 using AirlineTicketing.Web.Infrastructure.Email;
 using AirlineTicketing.Web.Infrastructure.Tickets;
+using AirlineTicketing.Web.Infrastructure.Payments;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,6 +45,18 @@ var cookieSecurePolicy = Enum.TryParse<CookieSecurePolicy>(
 
 // 1. Đăng ký Controllers, Views và Font tiếng Việt (UTF-8)
 builder.Services.AddControllersWithViews(options => options.Filters.Add<ContactInfoFilter>());
+var appFormattingCulture = CultureInfo.CurrentCulture;
+var vietnamese = CultureInfo.GetCultureInfo(UiLanguage.Vietnamese);
+builder.Services.Configure<RequestLocalizationOptions>(options =>
+{
+    // Only the UI language changes. Form binding, prices and date parsing keep the app's existing culture.
+    options.DefaultRequestCulture = new RequestCulture(appFormattingCulture, vietnamese);
+    options.SupportedCultures = [appFormattingCulture];
+    options.SupportedUICultures = [vietnamese, CultureInfo.GetCultureInfo(UiLanguage.English)];
+    options.RequestCultureProviders = [new CookieRequestCultureProvider { CookieName = UiLanguage.CookieName }];
+});
+builder.Services.AddScoped<AccountLinks>();
+builder.Services.AddSingleton<BookingPromotion>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -49,6 +68,40 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.AccessDeniedPath = "/dang-nhap";
         options.SlidingExpiration = true;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var principal = context.Principal;
+            var accountId = principal?.TaiKhoanId();
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+            var account = accountId.HasValue
+                ? await db.TaiKhoans.AsNoTracking().SingleOrDefaultAsync(x => x.Id == accountId.Value,
+                    context.HttpContext.RequestAborted)
+                : null;
+            if (account is { TrangThai: TrangThaiTaiKhoan.HoatDong }
+                && principal?.FindFirstValue(AccountLinks.CredentialClaim) == AccountLinks.Credential(account.MatKhauHash)
+                && principal.FindFirstValue(ClaimTypes.Role) == account.VaiTro.ToString()
+                && principal.FindFirstValue(ClaimTypes.Email) == (account.UsesUsernameRegistration() ? null : account.Email))
+            {
+                if (principal.Identity is ClaimsIdentity identity)
+                {
+                    RefreshClaim("display_name", account.HoTen);
+                    RefreshClaim("khach_hang_id", account.KhachHangId?.ToString(CultureInfo.InvariantCulture));
+                    RefreshClaim(AccountLinks.UsernameAccountClaim, account.UsesUsernameRegistration() ? "true" : null);
+
+                    void RefreshClaim(string type, string? value)
+                    {
+                        var existing = identity.FindFirst(type);
+                        if (existing?.Value == value) return;
+                        if (existing is not null) identity.RemoveClaim(existing);
+                        if (value is not null) identity.AddClaim(new Claim(type, value));
+                        context.ShouldRenew = true;
+                    }
+                }
+                return;
+            }
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        };
         options.Events.OnRedirectToAccessDenied = context =>
         {
             context.Response.Redirect("/dang-nhap?tu-choi=1");
@@ -104,6 +157,11 @@ builder.Services.AddRateLimiter(limiter =>
                 AutoReplenishment = true
             }));
 
+    limiter.AddPolicy(AppRateLimits.AccountLinks, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = loginWindow, QueueLimit = 0 }));
+
     limiter.OnRejected = async (context, cancellationToken) =>
     {
         var response = context.HttpContext.Response;
@@ -122,14 +180,17 @@ builder.Services.AddRateLimiter(limiter =>
         response.Headers.RetryAfter =
             Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
 
-        await response.WriteAsync(
-            "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\" />" +
-            "<title>Vui lòng thử lại sau</title></head><body>" +
-            "<h1>Bạn thao tác quá nhanh</h1>" +
-            $"<p>Vì lý do an toàn, vui lòng chờ khoảng {Math.Ceiling(retryAfter.TotalSeconds)} giây rồi thử lại.</p>" +
-            "<p><a href=\"/\">Về trang chủ</a></p>" +
-            "</body></html>",
-            cancellationToken);
+        var title = UiLanguage.T("Vui lòng thử lại sau", "Please try again later");
+        var heading = UiLanguage.T("Bạn thao tác quá nhanh", "Too many requests");
+        var wait = UiLanguage.T(
+            $"Vì lý do an toàn, vui lòng chờ khoảng {Math.Ceiling(retryAfter.TotalSeconds)} giây rồi thử lại.",
+            $"For your security, wait about {Math.Ceiling(retryAfter.TotalSeconds)} seconds before trying again.");
+        var home = UiLanguage.T("Về trang chủ", "Back to home");
+        await response.WriteAsync($"""
+            <!DOCTYPE html><html lang="{UiLanguage.Code}"><head><meta charset="utf-8" />
+            <title>{title}</title></head><body>
+            <h1>{heading}</h1><p>{wait}</p><p><a href="/">{home}</a></p></body></html>
+            """, cancellationToken);
     };
 });
 
@@ -179,8 +240,23 @@ builder.Services.AddSingleton(new DatVeOptions
 });
 builder.Services.AddScoped<CauHinhHeThongBUS>();
 builder.Services.AddScoped<DatVeBUS>();
+builder.Services.AddScoped<TaiKhoanBUS>();
+builder.Services.AddScoped<ThongKeBUS>();
+builder.Services.AddScoped<BookingCheckoutService>();
+builder.Services.AddScoped<TicketAfterSalesService>();
+builder.Services.AddScoped<FlightDisruptionService>();
+builder.Services.Configure<VnpayOptions>(builder.Configuration.GetSection("Vnpay"));
+builder.Services.AddScoped<VnpayBookingService>();
+builder.Services.AddScoped<VnpayOperations>();
+builder.Services.AddScoped<PaymentReconciliationService>();
+builder.Services.AddHttpClient<VnpayClient>(client => client.Timeout = TimeSpan.FromSeconds(12))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<JourneyBookingBuilder>();
 builder.Services.AddScoped<VeBUS>();
 builder.Services.AddHostedService<HoldExpiryService>();
+var demoEnabled = builder.Configuration.GetValue("Demo:Enabled", builder.Environment.IsDevelopment());
+if (demoEnabled && builder.Configuration["App:DefaultArea"] is not ("admin" or "manager"))
+    builder.Services.AddHostedService<DemoFlightScheduleWorker>();
 
 // Email vé điện tử: dùng SMTP thật khi có cấu hình, ngược lại ghi ra hộp thư demo
 // (Email:OutboxPath) để vẫn kiểm thử được toàn bộ luồng gửi vé.
@@ -195,6 +271,10 @@ else
     builder.Services.AddScoped<IEmailSender, FileEmailSender>();
 }
 builder.Services.AddScoped<GuiVeDienTuService>();
+builder.Services.AddScoped<EmailDeliveryQueue>();
+builder.Services.AddScoped<EmailDeliveryProcessor>();
+if (builder.Configuration.GetValue("Email:RunWorker", true))
+    builder.Services.AddHostedService<EmailDeliveryWorker>();
 
 var app = builder.Build();
 
@@ -208,8 +288,9 @@ if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
     await using var migrationScope = app.Services.CreateAsyncScope();
     var migrationDb = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
     await migrationDb.Database.MigrateAsync();
-    await DbSeeder.SeedAsync(migrationDb);
-    app.Logger.LogInformation("Database migrations and seed applied.");
+    if (demoEnabled)
+        await DbSeeder.SeedAsync(migrationDb, DateTimeOffset.UtcNow);
+    app.Logger.LogInformation("Database migrations applied. Demo data enabled: {DemoEnabled}.", demoEnabled);
     return;
 }
 
@@ -218,7 +299,8 @@ if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
     await using var scope = app.Services.CreateAsyncScope();
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await dbContext.Database.MigrateAsync();
-    await DbSeeder.SeedAsync(dbContext);
+    if (demoEnabled)
+        await DbSeeder.SeedAsync(dbContext, DateTimeOffset.UtcNow);
 }
 
 // 5. Cấu hình Middleware Pipeline
@@ -241,10 +323,28 @@ app.Use(async (context, next) =>
 
 app.UseStaticFiles();
 app.UseRouting();
+app.UseRequestLocalization();
 app.UseRateLimiter();
 app.UseSession();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (context, next) =>
+{
+    if (context.User.IsInRole(AppRoles.KhachHang)
+        && context.User.HasClaim(AccountLinks.UsernameAccountClaim, "true")
+        && context.User.KhachHangId() is null
+        && context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
+        && action.ControllerName is not ("Profile" or "Language" or "Vnpay")
+        && !(action.ControllerName == "Account" && action.ActionName is "Logout" or "LogoutGet"))
+    {
+        var target = context.Request.PathBase.Add("/ho-so").Value!;
+        if (HttpMethods.IsGet(context.Request.Method) && action.ControllerName != "Account")
+            target += QueryString.Create("returnUrl", context.Request.GetEncodedPathAndQuery());
+        context.Response.Redirect(target);
+        return;
+    }
+    await next();
+});
 
 app.MapStaticAssets();
 

@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace AirlineTicketing.Web.Infrastructure;
+namespace AirlineTicketing.BUS;
 
 public static class PasswordHelper
 {
@@ -23,13 +23,16 @@ public static class PasswordHelper
         }
 
         var parts = stored.Split('$', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 4 || !int.TryParse(parts[1], out var iterations))
+        if (parts.Length != 4 || !int.TryParse(parts[1], out var iterations) || iterations is < 1 or > 1_000_000)
         {
             return false;
         }
 
-        var salt = Convert.FromBase64String(parts[2]);
-        var expected = Convert.FromBase64String(parts[3]);
+        Span<byte> salt = stackalloc byte[SaltSize];
+        Span<byte> expected = stackalloc byte[HashSize];
+        if (!Convert.TryFromBase64String(parts[2], salt, out var saltLength) || saltLength != SaltSize
+            || !Convert.TryFromBase64String(parts[3], expected, out var hashLength) || hashLength != HashSize)
+            return false;
         var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, expected.Length);
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     }

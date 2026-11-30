@@ -101,7 +101,7 @@ public sealed class ChuyenBayDAL(AppDbContext dbContext) : IChuyenBayDAL
 
         var rows = await dbContext.Ves.AsNoTracking()
             .Where(x => ids.Contains(x.ChuyenBayId)
-                && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
+                && x.SoGhe != "" && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
             .GroupBy(x => new { x.ChuyenBayId, x.TrangThai })
             .Select(group => new
             {
@@ -126,7 +126,7 @@ public sealed class ChuyenBayDAL(AppDbContext dbContext) : IChuyenBayDAL
     {
         var rows = await dbContext.Ves.AsNoTracking()
             .Where(x => x.ChuyenBayId == chuyenBayId
-                && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
+                && x.SoGhe != "" && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
             .Select(x => new { x.SoGhe, x.TrangThai })
             .ToListAsync(cancellationToken);
 
@@ -144,7 +144,7 @@ public sealed class ChuyenBayDAL(AppDbContext dbContext) : IChuyenBayDAL
     {
         var usage = await dbContext.Ves.AsNoTracking()
             .Where(x => x.ChuyenBay.MayBayId == mayBayId
-                && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
+                && x.SoGhe != "" && (x.TrangThai == TrangThaiVe.DaPhatHanh || x.TrangThai == TrangThaiVe.TamGiu))
             .GroupBy(x => x.ChuyenBayId)
             .Select(group => group.Count())
             .ToListAsync(cancellationToken);
@@ -164,5 +164,6 @@ public sealed class ChuyenBayDAL(AppDbContext dbContext) : IChuyenBayDAL
         dbContext.ChuyenBays.AsNoTracking()
             .Include(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
             .Include(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
-            .Include(x => x.MayBay);
+            .Include(x => x.MayBay)
+            .Include(x => x.HangHangKhong);
 }
