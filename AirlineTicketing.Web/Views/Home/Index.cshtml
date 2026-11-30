@@ -16,12 +16,8 @@
         </div>
     </section>
 
-<<<<<<< Updated upstream
-    <form class="search-card" method="get" action="/chuyen-bay" role="search" aria-label="Tìm chuyến bay">
-=======
     <form class="search-card" id="tim-chuyen" method="get" action="/chuyen-bay" role="search" aria-label="@T("Tìm chuyến bay", "Find flights")"
           data-journey-search data-pending-message="@T("Đang tìm chuyến bay…", "Searching for flights…")">
->>>>>>> Stashed changes
         <div class="search-card__types">
             <div class="av-toggle">
                 <label class="av-toggle__item @(Model.Search.Trip == "oneway" ? "is-active" : null)">
@@ -59,7 +55,7 @@
                 </span>
             </label>
 
-            <label class="av-field">
+            <label class="av-field search-return-field">
                 <span class="av-label">@T("Ngày về", "Return date")</span>
                 <span class="av-control">
                     <input type="date" name="returnDate" value="@(FlightMapping.TryParseDate(Model.Search.ReturnDate, out var returnDay) ? returnDay.ToString("yyyy-MM-dd") : "")" data-return-date />
@@ -104,15 +100,10 @@
     <section class="promo" id="uu-dai">
         <span class="promo__icon">@Html.Icon("ticket-percent", 26)</span>
         <div class="promo__body">
-<<<<<<< Updated upstream
-            <h2 class="promo__title">Thêm một lý do để cất cánh</h2>
-            <p class="promo__text">Giảm 100.000 ₫ phí dịch vụ cho đơn từ 3.000.000 ₫ · Đến 15/11/2026</p>
-=======
             <h2 class="promo__title">@T("Ưu đãi đặt vé", "Booking offer")</h2>
             <p class="promo__text">@T(
                 $"Giảm đến {Money.Vnd(BookingPromotion.MaximumDiscount)} phí dịch vụ cho đơn từ {Money.Vnd(BookingPromotion.Minimum)} · Đến {Promotion.EndsAtText}",
                 $"Save up to {Money.Vnd(BookingPromotion.MaximumDiscount)} on service fees for bookings from {Money.Vnd(BookingPromotion.Minimum)} · Until {Promotion.EndsAtText}")</p>
->>>>>>> Stashed changes
         </div>
         <span class="av-badge av-badge--info">@T("Mã", "Code") @BookingPromotion.Code</span>
         <a class="av-btn av-btn--outline" href="/khuyen-mai">@T("Xem điều kiện", "View terms")</a>
@@ -134,11 +125,7 @@
             @foreach (var dest in Model.Destinations)
             {
                 <a class="dest-card" asp-controller="Flights" asp-action="Index"
-<<<<<<< Updated upstream
-                   asp-route-to="@dest.Name" asp-route-depart="20/11/2026">
-=======
                    asp-route-from="SGN" asp-route-to="@dest.Code" asp-route-depart="@Model.Search.DepartDate">
->>>>>>> Stashed changes
                     <span class="dest-card__media" style="background-image:url('/img/@dest.ImageFile')" role="img"
                           aria-label="@T($"Ảnh {dest.Name}", $"Photo of {dest.Name}")"></span>
                     <span class="dest-card__body">
@@ -146,11 +133,6 @@
                             <strong>@dest.Name</strong>
                             <span class="dest-card__code">@dest.Code</span>
                         </span>
-                        <span class="dest-card__price">
-                            <span>Một chiều · từ</span>
-                            <strong>@Money.Vnd(dest.FromPrice)</strong>
-                        </span>
-                        <span class="av-micro">Giá tham khảo đã gồm thuế, phí</span>
                     </span>
                 </a>
             }
@@ -158,9 +140,6 @@
     </section>
     }
 
-<<<<<<< Updated upstream
-    <section class="benefits" aria-label="Dịch vụ đồng hành">
-=======
     <section class="av-stack av-gap-20" id="huong-dan" aria-labelledby="home-steps-title">
         <header class="dest-head">
             <div class="dest-head__main">
@@ -275,7 +254,6 @@
     </section>
 
     <section class="benefits" aria-label="@T("Dịch vụ đồng hành", "Booking benefits")">
->>>>>>> Stashed changes
         <div class="benefit">
             @Html.Icon("badge-check", 24)
             <div class="benefit__body">
@@ -293,13 +271,8 @@
         <div class="benefit">
             @Html.Icon("headset", 24)
             <div class="benefit__body">
-<<<<<<< Updated upstream
-                <span class="benefit__title">Luôn sẵn sàng hỗ trợ</span>
-                <span class="benefit__text">Tổng đài 1900 6868 · 06:00–22:00.</span>
-=======
                 <span class="benefit__title">@T("Hỗ trợ đặt vé", "Booking support")</span>
                 <span class="benefit__text">@T("Tổng đài", "Call") @ViewData["SupportHotline"].</span>
->>>>>>> Stashed changes
             </div>
         </div>
     </section>

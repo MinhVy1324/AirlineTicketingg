@@ -1,3 +1,5 @@
+using AirlineTicketing.Web.Infrastructure;
+
 namespace AirlineTicketing.Web.ViewModels;
 
 public sealed record AirportInfo(string Code, string City, string Name)
@@ -90,11 +92,6 @@ public sealed class FlightResultsViewModel
 
     /// <summary>Số chuyến còn chỗ sau khi áp dụng bộ lọc.</summary>
     public int TotalCount { get; init; }
-<<<<<<< Updated upstream
-}
-
-public sealed record DayPriceChip(string DateText, decimal Price, bool IsActive);
-=======
     public int AvailableCount { get; init; }
     public FlightFilters Filters { get; init; } = FlightFilters.Parse();
     public IReadOnlyList<FlightFilterOption> AirlineOptions { get; init; } = [];
@@ -128,7 +125,6 @@ public sealed record DayPriceChip(
 {
     public bool HasPrice => Price > 0m;
 }
->>>>>>> Stashed changes
 
 public sealed class PassengerFormModel
 {
@@ -153,12 +149,6 @@ public sealed class PriceSummary
     public decimal ServiceFee { get; init; }
     public decimal BaggageFee { get; init; }
     public string BaggageLabel { get; init; } = "Hành lý thêm 10 kg";
-<<<<<<< Updated upstream
-    public string TotalLabel { get; init; } = "Tổng thanh toán";
-    public string? Note { get; init; } = "Giá đã bao gồm thuế, phí · Thanh toán bằng VND";
-
-    public decimal Total => BaseFare + Taxes + ServiceFee + BaggageFee;
-=======
     public decimal SeatFee { get; init; }
     public decimal ChangeFeePaid { get; init; }
     public decimal Discount { get; init; }
@@ -168,7 +158,6 @@ public sealed class PriceSummary
     public string? Note { get; init; } = "Giá đã bao gồm thuế, phí · Thanh toán bằng VND";
 
     public decimal Total => BaseFare + Taxes + ServiceFee + BaggageFee + SeatFee + ChangeFeePaid - Discount;
->>>>>>> Stashed changes
 }
 
 public sealed record FlightTimelineModel(
@@ -194,10 +183,6 @@ public sealed class BookingViewModel
     public string SeatCode { get; init; } = "18A";
     public string SeatPosition { get; init; } = "Cạnh cửa sổ";
     public IReadOnlyList<SeatRow> SeatRows { get; init; } = Array.Empty<SeatRow>();
-<<<<<<< Updated upstream
-    public string ExtraBaggage { get; init; } = "+10 kg";
-    public string PaymentMethod { get; init; } = "Thẻ ngân hàng";
-=======
     public string SeatTypeName { get; init; } = "Ghế tiêu chuẩn";
     public string? SeatError { get; set; }
     public Dictionary<string, string> ValidationErrors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -216,7 +201,6 @@ public sealed class BookingViewModel
 
     /// <summary>Lỗi nghiệp vụ khi đặt vé (ví dụ hành khách đã có vé trên chuyến bay).</summary>
     public string? BookingError { get; set; }
->>>>>>> Stashed changes
     public string CardBrand { get; init; } = "Visa";
     public string CardLast4 { get; init; } = "4242";
     public string Pnr { get; init; } = "AV8K2M";
@@ -236,7 +220,14 @@ public sealed class BookingViewModel
     public JourneyBookingViewModel? Journey { get; set; }
 }
 
-public sealed record SeatCell(string Label, SeatState State);
+public sealed record SeatCell(
+    string Label,
+    SeatState State,
+    string Code = "",
+    string Type = "TieuChuan",
+    string TypeName = "Ghế tiêu chuẩn",
+    decimal Surcharge = 0m,
+    string Position = "");
 
 public enum SeatState
 {
@@ -248,8 +239,6 @@ public enum SeatState
 public sealed record SeatRow(string Number, IReadOnlyList<SeatCell> Seats);
 public sealed record SeatGridViewModel(string Id, string Aircraft, IReadOnlyList<SeatRow> Rows);
 
-<<<<<<< Updated upstream
-=======
 public sealed class QrPaymentViewModel
 {
     public JourneyBookingViewModel? Journey { get; init; }
@@ -269,11 +258,10 @@ public sealed class QrPaymentViewModel
     public bool Reported { get; init; }
 }
 
->>>>>>> Stashed changes
 public sealed class LoginViewModel
 {
-    public string Email { get; set; } = "minhanh@example.com";
-    public string Password { get; set; } = "aeroviet";
+    public string Email { get; set; } = "";
+    public string Password { get; set; } = "";
     public bool RememberMe { get; set; } = true;
     public string? ReturnUrl { get; set; }
     public string? ErrorMessage { get; set; }

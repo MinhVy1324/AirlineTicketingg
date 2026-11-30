@@ -21,16 +21,9 @@
     <div class="av-alert av-alert--danger">
         <span class="av-alert__icon">@Html.Icon("alert", 20)</span>
         <div class="av-alert__body">
-<<<<<<< Updated upstream
-            <span class="av-alert__title">Ngân hàng từ chối giao dịch</span>
-            <span>
-                Thanh toán bằng @card không được chấp nhận. Trong giao dịch này, tiền chưa bị trừ.
-                Bạn có thể kiểm tra với ngân hàng hoặc chọn phương thức khác.
-=======
             <span class="av-alert__title">@T("Giao dịch chưa hoàn tất", "Transaction incomplete")</span>
             <span>
                 @T($"Hệ thống chưa thể hoàn tất thanh toán bằng {card}. Trong giao dịch này, tiền chưa bị trừ. Vui lòng thử lại, chọn phương thức khác hoặc liên hệ tổng đài {supportHotline} để được hỗ trợ.", $"The payment with {card} did not go through and you were not charged. Retry, choose another method or call {supportHotline} for help.")
->>>>>>> Stashed changes
             </span>
         </div>
     </div>
@@ -109,13 +102,8 @@
             <div class="av-alert av-alert--info">
                 <span class="av-alert__icon">@Html.Icon("headset", 20)</span>
                 <div class="av-alert__body">
-<<<<<<< Updated upstream
-                    <span class="av-alert__title">Hỗ trợ đặt chỗ</span>
-                    <span>1900 6868 · 06:00–22:00 · support@aeroviet.vn. Cung cấp mã PNR @booking.Pnr để được kiểm tra.</span>
-=======
                     <span class="av-alert__title">@T("Hỗ trợ đặt chỗ", "Booking support")</span>
                     <span>@ViewData["SupportHotline"] · 06:00–22:00 · @ViewData["SupportEmail"]. @T($"Cung cấp mã PNR {booking.Pnr} để được kiểm tra.", $"Have booking reference {booking.Pnr} ready.")</span>
->>>>>>> Stashed changes
                 </div>
             </div>
         </aside>

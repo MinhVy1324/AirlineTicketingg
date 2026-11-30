@@ -13,21 +13,12 @@ public static class AdminNav
 {
     public static readonly IReadOnlyList<AdminNavItem> Items = new[]
     {
-<<<<<<< Updated upstream
-        new AdminNavItem("overview", "Tổng quan hệ thống", "chart", "/admin"),
-        new AdminNavItem("accounts", "Tài khoản", "users", "/QuanLyTaiKhoan"),
-        new AdminNavItem("roles", "Vai trò & phân quyền", "shield-check", "/QuanLyTaiKhoan"),
-        new AdminNavItem("catalog", "Danh mục hệ thống", "building", "/admin/danh-muc"),
-        new AdminNavItem("settings", "Cấu hình nghiệp vụ", "sliders", "/admin/cau-hinh"),
-        new AdminNavItem("audit", "Nhật ký hoạt động", "clock", "/admin/nhat-ky")
-=======
         new AdminNavItem("overview", "Tổng quan hệ thống", "System overview", "chart", "/admin"),
         new AdminNavItem("accounts", "Tài khoản", "Accounts", "users", "/admin/tai-khoan"),
         new AdminNavItem("roles", "Vai trò & phân quyền", "Roles & permissions", "shield-check", "/admin/vai-tro"),
         new AdminNavItem("catalog", "Danh mục hệ thống", "System catalog", "building", "/admin/danh-muc"),
         new AdminNavItem("settings", "Cấu hình nghiệp vụ", "Business settings", "sliders", "/admin/cau-hinh"),
         new AdminNavItem("audit", "Nhật ký hoạt động", "Activity log", "clock", "/admin/nhat-ky")
->>>>>>> Stashed changes
     };
 
     public static string LabelFor(string? key) =>
@@ -109,15 +100,11 @@ public sealed class AdminAccountDetailViewModel
     public string Title { get; init; } = "Chi tiết · Lê Quốc Long";
     public string Subtitle { get; init; } = "Mã nhân sự NV-002 · Tạo ngày 15/09/2026";
     public IReadOnlyList<AdminDetailField> Fields { get; init; } = Array.Empty<AdminDetailField>();
-<<<<<<< Updated upstream
-    public string PrimaryActionText { get; init; } = "Chỉnh sửa tài khoản";
-    public string DangerActionText { get; init; } = "Khóa tài khoản";
-=======
     public string PrimaryActionText { get; init; } = UiLanguage.T("Chỉnh sửa tài khoản", "Edit account");
     public string PrimaryActionHref { get; init; } = "/admin/tai-khoan/sua";
     public string DangerActionText { get; init; } = UiLanguage.T("Khóa tài khoản", "Lock account");
->>>>>>> Stashed changes
     public string DangerActionHref { get; init; } = "/admin/tai-khoan/khoa";
+    public int Id { get; init; }
 }
 
 public sealed class AdminLockDialogViewModel
@@ -131,8 +118,6 @@ public sealed class AdminLockDialogViewModel
     public string CancelHref { get; init; } = "/admin/tai-khoan";
 }
 
-<<<<<<< Updated upstream
-=======
 public sealed record AdminAccountFormViewModel
 {
     public int Id { get; init; }
@@ -151,7 +136,6 @@ public sealed record AdminAccountFormViewModel
     public string? Error { get; init; }
 }
 
->>>>>>> Stashed changes
 public sealed class AdminAccountsViewModel
 {
     public IReadOnlyList<AdminKpi> Stats { get; init; } = Array.Empty<AdminKpi>();
@@ -163,6 +147,10 @@ public sealed class AdminAccountsViewModel
     public string StatusFilter { get; init; } = "Tất cả trạng thái";
     public bool ShowLockDialog { get; init; }
     public AdminLockDialogViewModel LockDialog { get; init; } = new();
+    public bool ShowFormDialog { get; init; }
+    public AdminAccountFormViewModel Form { get; init; } = new();
+    public string? Message { get; init; }
+    public string MessageTone { get; init; } = "info";
 }
 
 // ------------------------------------------------- 10 · vai trò & phân quyền
@@ -214,14 +202,18 @@ public sealed record AdminCatalogRow(
     string? Subtitle,
     string Meta,
     string StatusText,
-    bool IsSelected = false);
+    bool IsSelected = false,
+    int Id = 0,
+    string? Href = null);
 
 public sealed record AdminEditorField(
     string Label,
     string Value,
     string? Hint = null,
     string? Icon = null,
-    bool IsRequired = false);
+    bool IsRequired = false,
+    string? Name = null,
+    IReadOnlyList<string>? Options = null);
 
 public sealed class AdminCatalogViewModel
 {
@@ -250,9 +242,6 @@ public sealed class AdminCatalogViewModel
         "48 tuyến bay đang tham chiếu SGN. Không xóa dữ liệu đã phát sinh đặt chỗ; " +
         "có thể ngừng sử dụng cho chuyến mới.";
     public string EditorUpdated { get; init; } = "Cập nhật: 20/10/2026 · Admin";
-<<<<<<< Updated upstream
-    public string AddText { get; init; } = "Thêm sân bay";
-=======
     public string AddText { get; init; } = UiLanguage.T("Thêm sân bay", "Add airport");
 
     /// <summary>Id bản ghi đang sửa; 0 nghĩa là tạo mới.</summary>
@@ -260,12 +249,11 @@ public sealed class AdminCatalogViewModel
     public string EditorTabKey { get; init; } = "airports";
     public string? Message { get; set; }
     public string MessageTone { get; set; } = "info";
->>>>>>> Stashed changes
 }
 
 // ---------------------------------------------------------- 12 · cấu hình
 
-public sealed record AdminSettingField(string Label, string Value, string? Hint = null, string? Icon = null);
+public sealed record AdminSettingField(string Label, string Value, string? Hint = null, string? Icon = null, string? Name = null, string? FormValue = null);
 
 public sealed class AdminPaymentViewModel
 {

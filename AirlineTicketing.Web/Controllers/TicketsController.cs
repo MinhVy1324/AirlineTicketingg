@@ -1,8 +1,3 @@
-<<<<<<< Updated upstream
-using AirlineTicketing.Web.Demo;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-=======
 using AirlineTicketing.BUS;
 using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
@@ -18,17 +13,10 @@ using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Security.Claims;
 using static AirlineTicketing.Web.Infrastructure.UiLanguage;
->>>>>>> Stashed changes
 
 namespace AirlineTicketing.Web.Controllers;
 
 [Authorize]
-<<<<<<< Updated upstream
-public class TicketsController : Controller
-{
-    [HttpGet("/ve-cua-toi")]
-    public IActionResult Index(string? tab) => View("Index", DemoCatalog.Tickets(tab));
-=======
 public class TicketsController(
     AppDbContext dbContext,
     CauHinhHeThongBUS cauHinhHeThong,
@@ -150,13 +138,12 @@ public class TicketsController(
             ? RedirectToAction(nameof(Index), new { pnr = booking.MaDatVe })
             : Redirect($"/dat-ve/thanh-cong?pnr={Uri.EscapeDataString(booking.MaDatVe)}");
     }
->>>>>>> Stashed changes
 
     [HttpGet("/ve-cua-toi/chuyen-doi-gio")]
-    public IActionResult ScheduleChanged() => View(DemoCatalog.ScheduleChanged());
+    public IActionResult ScheduleChanged() => RedirectToAction(nameof(Index));
 
     [HttpGet("/ve-cua-toi/chuyen-huy")]
-    public IActionResult Cancelled() => View(DemoCatalog.Cancelled());
+    public IActionResult Cancelled() => RedirectToAction(nameof(Index), new { tab = "cancelled" });
 
     [HttpPost("/ve-cua-toi/bien-dong/{id:int}/chap-nhan")]
     [ValidateAntiForgeryToken]
@@ -175,23 +162,6 @@ public class TicketsController(
     }
 
     [HttpGet("/ve-cua-toi/yeu-cau-doi")]
-<<<<<<< Updated upstream
-    public IActionResult ChangeRequest() => View(DemoCatalog.ChangeRequest());
-
-    [HttpPost("/ve-cua-toi/yeu-cau-doi")]
-    [ValidateAntiForgeryToken]
-    public IActionResult ChangeRequest(IFormCollection form) => RedirectToAction(nameof(Requests));
-
-    [HttpGet("/ve-cua-toi/yeu-cau-hoan")]
-    public IActionResult RefundRequest() => View(DemoCatalog.RefundRequest());
-
-    [HttpPost("/ve-cua-toi/yeu-cau-hoan")]
-    [ValidateAntiForgeryToken]
-    public IActionResult RefundRequest(IFormCollection form) => RedirectToAction(nameof(Requests));
-
-    [HttpGet("/ve-cua-toi/yeu-cau")]
-    public IActionResult Requests() => View(DemoCatalog.Requests());
-=======
     public async Task<IActionResult> ChangeRequest(string? pnr, int? newFlightId, CancellationToken cancellationToken)
     {
         var booking = await FindBookingAsync(pnr, cancellationToken);
@@ -421,11 +391,13 @@ public class TicketsController(
             new TicketTab(T("Đã hoàn tất", "Completed"), completed, tab == "done", Url.Action(nameof(Requests), new { tab = "done" }))
         };
         var updatedAt = FlightMapping.ToVietnamTime(DateTimeOffset.UtcNow).ToString("dd/MM/yyyy");
+        var selected = list.Count == 0 || string.IsNullOrWhiteSpace(id) ? null : list.FirstOrDefault(r => r.MaYeuCau == id)
+            ?? await query.SingleOrDefaultAsync(r => r.MaYeuCau == id, cancellationToken);
+        ViewData["LanguageReturnUrl"] = Url.Action(nameof(Requests),
+            new { tab, trang = pageNumber > 1 ? (int?)pageNumber : null, id = selected?.MaYeuCau });
         if (list.Count == 0)
             return View(new RequestTrackingViewModel { Tabs = tabs, ActiveTab = tab, UpdatedAtText = updatedAt });
 
-        var selected = string.IsNullOrWhiteSpace(id) ? null : list.FirstOrDefault(r => r.MaYeuCau == id)
-            ?? await query.SingleOrDefaultAsync(r => r.MaYeuCau == id, cancellationToken);
         var sel = selected ?? list[0];
         var rows = list.Select(r =>
         {
@@ -775,5 +747,4 @@ public class TicketsController(
             list.Add(new(T("Chưa có", "Pending"), T("Đang chờ xử lý", "Awaiting processing"), T("Bộ phận vận hành sẽ kiểm tra điều kiện và phản hồi.", "Our staff will review the conditions and respond.")));
         return list;
     }
->>>>>>> Stashed changes
 }

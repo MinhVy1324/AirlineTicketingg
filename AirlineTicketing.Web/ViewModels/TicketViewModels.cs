@@ -44,14 +44,11 @@ public sealed class TicketDetailViewModel
     public decimal ServiceFee { get; init; } = 70_000m;
     public decimal ExtraBaggageFee { get; init; } = 250_000m;
     public bool CanManage { get; init; } = true;
-<<<<<<< Updated upstream
-=======
     public bool NeedsScheduleSupport { get; init; }
     public IReadOnlyList<FlightDisruptionNotice> Disruptions { get; init; } = [];
 
     /// <summary>Vé đã phát hành nên có thể tải PDF và gửi lại qua email.</summary>
     public bool HasIssuedTicket { get; init; }
->>>>>>> Stashed changes
 }
 
 // --------------------------------------------------- 20 · Chuyến vừa hết chỗ
@@ -109,7 +106,11 @@ public sealed class CancelledFlightViewModel
 
 public sealed class LookupFormModel
 {
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(30)]
     public string Pnr { get; set; } = "AV8K2M";
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.EmailAddress]
     public string Email { get; set; } = "minhanh@example.com";
 }
 
@@ -126,6 +127,9 @@ public sealed class LookupResultViewModel
     public bool NeedsScheduleSupport { get; init; }
     public IReadOnlyList<string> JourneyRows { get; init; } = [];
     public string Pnr { get; init; } = "AV8K2M";
+    public string BookingStatus { get; init; } = string.Empty;
+    public string PaymentStatus { get; init; } = string.Empty;
+    public string TicketStatus { get; init; } = string.Empty;
     public FlightOffer Flight { get; init; } = null!;
     public string PassengerMasked { get; init; } = "NGUYEN M*** A** · Người lớn";
     public string IdentityMasked { get; init; } = "••••••••1234";

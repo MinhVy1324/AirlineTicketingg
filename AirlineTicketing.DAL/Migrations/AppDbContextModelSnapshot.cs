@@ -22,8 +22,6 @@ namespace AirlineTicketing.DAL.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-<<<<<<< Updated upstream
-=======
             modelBuilder.Entity("AirlineTicketing.Domain.BienDongDatVe", b =>
                 {
                     b.Property<int>("Id")
@@ -188,7 +186,6 @@ namespace AirlineTicketing.DAL.Migrations
                     b.ToTable("ChungTuDoiSoats");
                 });
 
->>>>>>> Stashed changes
             modelBuilder.Entity("AirlineTicketing.Domain.ChuyenBay", b =>
                 {
                     b.Property<int>("Id")
@@ -207,6 +204,9 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Property<DateTimeOffset>("GioKhoiHanh")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("HangHangKhongId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("MayBayId")
                         .HasColumnType("integer");
 
@@ -224,6 +224,8 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("HangHangKhongId", "GioKhoiHanh");
 
                     b.HasIndex("MayBayId", "GioKhoiHanh");
 
@@ -256,8 +258,6 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasColumnType("character(3)")
                         .IsFixedLength();
 
-<<<<<<< Updated upstream
-=======
                     b.Property<string>("EmailLienHe")
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
@@ -274,7 +274,6 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("HanGiuCho");
 
->>>>>>> Stashed changes
                     b.Property<int>("KhachHangId")
                         .HasColumnType("integer");
 
@@ -292,8 +291,6 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-<<<<<<< Updated upstream
-=======
                     b.Property<DateTimeOffset?>("NgayXacNhan")
                         .HasColumnType("timestamp with time zone");
 
@@ -321,7 +318,6 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
->>>>>>> Stashed changes
                     b.Property<decimal>("TongTien")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
@@ -338,25 +334,22 @@ namespace AirlineTicketing.DAL.Migrations
 
                     b.HasIndex("KhachHangId", "NgayDat");
 
+                    b.HasIndex("TrangThai", "HetHanGiuCho");
+
                     b.ToTable("DatVes", t =>
                         {
                             t.HasCheckConstraint("CK_DatVe_DonViTienTe", "\"DonViTienTe\" ~ '^[A-Z]{3}$'");
 
-<<<<<<< Updated upstream
-=======
                             t.HasCheckConstraint("CK_DatVe_GiamGia", "\"GiamGia\" BETWEEN 0 AND \"PhiDichVu\"");
 
                             t.HasCheckConstraint("CK_DatVe_Phi", "\"ThuePhi\" >= 0 AND \"PhiDichVu\" >= 0 AND \"PhiHanhLy\" >= 0");
 
->>>>>>> Stashed changes
                             t.HasCheckConstraint("CK_DatVe_TongTien", "\"TongTien\" >= 0");
 
                             t.HasCheckConstraint("CK_DatVe_TrangThai", "\"TrangThai\" IN ('ChoThanhToan', 'DaXacNhan', 'DaHuy', 'HetHan', 'HoanTien')");
                         });
                 });
 
-<<<<<<< Updated upstream
-=======
             modelBuilder.Entity("AirlineTicketing.Domain.EmailDeliveryJob", b =>
                 {
                     b.Property<Guid>("Id")
@@ -522,7 +515,6 @@ namespace AirlineTicketing.DAL.Migrations
                         });
                 });
 
->>>>>>> Stashed changes
             modelBuilder.Entity("AirlineTicketing.Domain.HanhKhach", b =>
                 {
                     b.Property<int>("Id")
@@ -531,10 +523,24 @@ namespace AirlineTicketing.DAL.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("GioiTinh")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<string>("HoTen")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
+
+                    b.Property<string>("LoaiHanhKhach")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<DateOnly?>("NgaySinh")
                         .HasColumnType("date");
@@ -542,6 +548,10 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Property<string>("QuocTich")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SoDienThoai")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("SoHoChieu")
                         .HasMaxLength(30)
@@ -677,6 +687,59 @@ namespace AirlineTicketing.DAL.Migrations
                     b.ToTable("KhachHangs");
                 });
 
+            modelBuilder.Entity("AirlineTicketing.Domain.LichSuDatVe", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("DatVeId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DuLieuBoSung")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("HanhDong")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("LyDo")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("NguoiThucHien")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTimeOffset>("ThoiDiem")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("TrangThaiSau")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("TrangThaiTruoc")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int?>("VeId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VeId");
+
+                    b.HasIndex("DatVeId", "ThoiDiem");
+
+                    b.ToTable("LichSuDatVes");
+                });
+
             modelBuilder.Entity("AirlineTicketing.Domain.MayBay", b =>
                 {
                     b.Property<int>("Id")
@@ -700,6 +763,9 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int?>("NamKhaiThac")
+                        .HasColumnType("integer");
+
                     b.Property<int>("SoGhe")
                         .HasColumnType("integer");
 
@@ -715,7 +781,80 @@ namespace AirlineTicketing.DAL.Migrations
 
                     b.ToTable("MayBays", t =>
                         {
+                            t.HasCheckConstraint("CK_MayBay_NamKhaiThac", "\"NamKhaiThac\" IS NULL OR \"NamKhaiThac\" >= 1950");
+
                             t.HasCheckConstraint("CK_MayBay_SoGhe", "\"SoGhe\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("AirlineTicketing.Domain.NhatKyHoatDong", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ChiTiet")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("DiaChiIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("DoiTuong")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("HanhDong")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("KetQua")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("MaNhatKy")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int?>("TaiKhoanId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TenNguoiDung")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTimeOffset>("ThoiGian")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("VaiTro")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MaNhatKy")
+                        .IsUnique();
+
+                    b.HasIndex("TaiKhoanId");
+
+                    b.HasIndex("ThoiGian");
+
+                    b.HasIndex("VaiTro", "ThoiGian");
+
+                    b.ToTable("NhatKyHoatDongs", t =>
+                        {
+                            t.HasCheckConstraint("CK_NhatKy_KetQua", "\"KetQua\" IN ('ThanhCong', 'ThatBai')");
                         });
                 });
 
@@ -736,6 +875,13 @@ namespace AirlineTicketing.DAL.Migrations
                         .IsRequired()
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
+
+                    b.Property<string>("MuiGio")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("UTC+7");
 
                     b.Property<string>("QuocGia")
                         .IsRequired()
@@ -773,6 +919,10 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
 
+                    b.Property<string>("GhiChu")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<string>("HoTen")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -788,10 +938,14 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Property<DateTimeOffset?>("LanDangNhapCuoi")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("MaNhanSu")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("MatKhauHash")
                         .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
 
                     b.Property<DateTimeOffset>("NgayTao")
                         .ValueGeneratedOnAdd()
@@ -799,7 +953,6 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
                     b.Property<string>("SoDienThoai")
-                        .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
@@ -823,19 +976,16 @@ namespace AirlineTicketing.DAL.Migrations
                     b.HasIndex("Email")
                         .IsUnique();
 
-                    b.HasIndex("KhachHangId")
-                        .IsUnique();
+                    b.HasIndex("KhachHangId");
 
                     b.HasIndex("TenDangNhap")
                         .IsUnique();
-
-                    b.HasIndex("VaiTro");
 
                     b.ToTable("TaiKhoans", t =>
                         {
                             t.HasCheckConstraint("CK_TaiKhoan_TrangThai", "\"TrangThai\" IN ('HoatDong', 'BiKhoa')");
 
-                            t.HasCheckConstraint("CK_TaiKhoan_VaiTro", "\"VaiTro\" IN ('Admin', 'NhanVien', 'KhachHang')");
+                            t.HasCheckConstraint("CK_TaiKhoan_VaiTro", "\"VaiTro\" IN ('Admin', 'Manager', 'KhachHang')");
                         });
                 });
 
@@ -985,8 +1135,6 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Property<int>("HanhKhachId")
                         .HasColumnType("integer");
 
-<<<<<<< Updated upstream
-=======
                     b.Property<int>("HanhLyKyGuiKg")
                         .HasColumnType("integer");
 
@@ -1004,14 +1152,11 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
->>>>>>> Stashed changes
                     b.Property<string>("MaVe")
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
-<<<<<<< Updated upstream
-=======
                     b.Property<DateTimeOffset?>("NgayHuy")
                         .HasColumnType("timestamp with time zone");
 
@@ -1041,7 +1186,6 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)");
 
->>>>>>> Stashed changes
                     b.Property<string>("SoGhe")
                         .IsRequired()
                         .HasMaxLength(5)
@@ -1079,12 +1223,14 @@ namespace AirlineTicketing.DAL.Migrations
                         {
                             t.HasCheckConstraint("CK_Ve_GiaVe", "\"GiaVe\" >= 0");
 
+                            t.HasCheckConstraint("CK_Ve_HanhLy", "\"HanhLyXachTayKg\" >= 0 AND \"HanhLyKyGuiKg\" >= 0");
+
+                            t.HasCheckConstraint("CK_Ve_Phi", "\"PhiDoi\" >= 0 AND \"PhiHoan\" >= 0");
+
                             t.HasCheckConstraint("CK_Ve_TrangThai", "\"TrangThai\" IN ('TamGiu', 'DaPhatHanh', 'DaHuy', 'DaHoanTien')");
                         });
                 });
 
-<<<<<<< Updated upstream
-=======
             modelBuilder.Entity("AirlineTicketing.Domain.YeuCauDoiHoan", b =>
                 {
                     b.Property<int>("Id")
@@ -1229,9 +1375,14 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("ThanhToan");
                 });
 
->>>>>>> Stashed changes
             modelBuilder.Entity("AirlineTicketing.Domain.ChuyenBay", b =>
                 {
+                    b.HasOne("AirlineTicketing.Domain.HangHangKhong", "HangHangKhong")
+                        .WithMany("ChuyenBays")
+                        .HasForeignKey("HangHangKhongId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("AirlineTicketing.Domain.MayBay", "MayBay")
                         .WithMany("ChuyenBays")
                         .HasForeignKey("MayBayId")
@@ -1243,6 +1394,8 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasForeignKey("TuyenBayId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("HangHangKhong");
 
                     b.Navigation("MayBay");
 
@@ -1260,8 +1413,6 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("KhachHang");
                 });
 
-<<<<<<< Updated upstream
-=======
             modelBuilder.Entity("AirlineTicketing.Domain.EmailDeliveryJob", b =>
                 {
                     b.HasOne("AirlineTicketing.Domain.DatVe", null)
@@ -1281,7 +1432,6 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("ChuyenBay");
                 });
 
->>>>>>> Stashed changes
             modelBuilder.Entity("AirlineTicketing.Domain.HoanTien", b =>
                 {
                     b.HasOne("AirlineTicketing.Domain.ThanhToan", "ThanhToan")
@@ -1300,11 +1450,39 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("YeuCauDoiHoan");
                 });
 
+            modelBuilder.Entity("AirlineTicketing.Domain.LichSuDatVe", b =>
+                {
+                    b.HasOne("AirlineTicketing.Domain.DatVe", "DatVe")
+                        .WithMany("LichSus")
+                        .HasForeignKey("DatVeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AirlineTicketing.Domain.Ve", "Ve")
+                        .WithMany()
+                        .HasForeignKey("VeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("DatVe");
+
+                    b.Navigation("Ve");
+                });
+
+            modelBuilder.Entity("AirlineTicketing.Domain.NhatKyHoatDong", b =>
+                {
+                    b.HasOne("AirlineTicketing.Domain.TaiKhoan", "TaiKhoan")
+                        .WithMany("NhatKys")
+                        .HasForeignKey("TaiKhoanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("TaiKhoan");
+                });
+
             modelBuilder.Entity("AirlineTicketing.Domain.TaiKhoan", b =>
                 {
                     b.HasOne("AirlineTicketing.Domain.KhachHang", "KhachHang")
-                        .WithOne("TaiKhoan")
-                        .HasForeignKey("AirlineTicketing.Domain.TaiKhoan", "KhachHangId")
+                        .WithMany("TaiKhoans")
+                        .HasForeignKey("KhachHangId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("KhachHang");
@@ -1374,23 +1552,56 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("NguoiDiKem");
                 });
 
+            modelBuilder.Entity("AirlineTicketing.Domain.YeuCauDoiHoan", b =>
+                {
+                    b.HasOne("AirlineTicketing.Domain.ChuyenBay", "ChuyenBayMoi")
+                        .WithMany("YeuCausDoiSang")
+                        .HasForeignKey("ChuyenBayMoiId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("AirlineTicketing.Domain.DatVe", "DatVe")
+                        .WithMany("YeuCaus")
+                        .HasForeignKey("DatVeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AirlineTicketing.Domain.TaiKhoan", "NguoiXuLy")
+                        .WithMany("YeuCausXuLy")
+                        .HasForeignKey("NguoiXuLyId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("ChuyenBayMoi");
+
+                    b.Navigation("DatVe");
+
+                    b.Navigation("NguoiXuLy");
+                });
+
             modelBuilder.Entity("AirlineTicketing.Domain.ChuyenBay", b =>
                 {
+                    b.Navigation("HangVes");
+
                     b.Navigation("Ves");
+
+                    b.Navigation("YeuCausDoiSang");
                 });
 
             modelBuilder.Entity("AirlineTicketing.Domain.DatVe", b =>
                 {
-<<<<<<< Updated upstream
-=======
                     b.Navigation("BienDongs");
 
                     b.Navigation("LichSus");
 
->>>>>>> Stashed changes
                     b.Navigation("ThanhToans");
 
                     b.Navigation("Ves");
+
+                    b.Navigation("YeuCaus");
+                });
+
+            modelBuilder.Entity("AirlineTicketing.Domain.HangHangKhong", b =>
+                {
+                    b.Navigation("ChuyenBays");
                 });
 
             modelBuilder.Entity("AirlineTicketing.Domain.HanhKhach", b =>
@@ -1402,7 +1613,7 @@ namespace AirlineTicketing.DAL.Migrations
                 {
                     b.Navigation("DatVes");
 
-                    b.Navigation("TaiKhoan");
+                    b.Navigation("TaiKhoans");
                 });
 
             modelBuilder.Entity("AirlineTicketing.Domain.MayBay", b =>
@@ -1415,6 +1626,13 @@ namespace AirlineTicketing.DAL.Migrations
                     b.Navigation("TuyenBayDen");
 
                     b.Navigation("TuyenBayDi");
+                });
+
+            modelBuilder.Entity("AirlineTicketing.Domain.TaiKhoan", b =>
+                {
+                    b.Navigation("NhatKys");
+
+                    b.Navigation("YeuCausXuLy");
                 });
 
             modelBuilder.Entity("AirlineTicketing.Domain.ThanhToan", b =>

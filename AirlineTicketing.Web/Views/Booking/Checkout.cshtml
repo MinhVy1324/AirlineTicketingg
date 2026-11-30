@@ -40,13 +40,6 @@
             <span class="av-alert__title" data-hold-until="@Model.HoldUntil?.ToString("O")">
                 @T("Giữ chỗ đến", "Hold expires at") @BookingUiText.DateTimeText(Model.HoldUntilText) (UTC+7) · @BookingUiText.HoldRemaining(Model.HoldRemainingText)
             </span>
-<<<<<<< Updated upstream
-            <span>Giá và chỗ chỉ được đảm bảo sau khi thanh toán thành công. Mã giữ chỗ: @Model.Pnr.</span>
-        </div>
-    </div>
-
-    <form class="booking-layout" method="post" asp-controller="Booking" asp-action="Checkout">
-=======
             <span class="av-visually-hidden" role="status" data-hold-status></span>
             <span>@T("Ghế và tổng giá đã được giữ cho đặt chỗ này đến thời hạn trên. Tải lại trang không kéo dài thời hạn giữ.", "Your seats and total price are held until the time shown. Reloading the page will not extend the hold.")</span>
         </div>
@@ -107,7 +100,6 @@
 
     <form class="booking-layout" method="post" asp-controller="Booking" asp-action="Checkout"
           data-pending-message="@T("Đang xác nhận thanh toán…", "Confirming payment…")">
->>>>>>> Stashed changes
         @Html.AntiForgeryToken()
         <input type="hidden" name="expectedTotal" value="@Model.Price.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
 
@@ -138,17 +130,12 @@
                         <span class="av-rowline__value">@passengerName</span>
                     </div>
                     <div class="av-rowline">
-<<<<<<< Updated upstream
-                        <span class="av-rowline__label">Chỗ ngồi / hành lý</span>
-                        <span class="av-rowline__value">@Model.SeatCode · 23 kg + thêm 10 kg</span>
-=======
                         <span class="av-rowline__label">@T("Chỗ ngồi", "Seat")</span>
                         <span class="av-rowline__value">@Model.SeatCode · @BookingUiText.Text(Model.SeatTypeName)</span>
                     </div>
                     <div class="av-rowline">
                         <span class="av-rowline__label">@T("Hành lý ký gửi", "Checked baggage")</span>
                         <span class="av-rowline__value">@BookingUiText.Text(Model.BaggageText)</span>
->>>>>>> Stashed changes
                     </div>
                     <div class="av-rowline">
                         <span class="av-rowline__label">@T("Email nhận vé", "Ticket email")</span>
@@ -163,19 +150,6 @@
 
 }
             <section class="av-card passenger-block">
-<<<<<<< Updated upstream
-                <div class="av-card__head-main">
-                    <h2 class="passenger-block__title">Phương thức thanh toán</h2>
-                    <p class="av-page-subtitle">Giao diện minh họa · Không thu thập thông tin thẻ thật.</p>
-                </div>
-
-                <div class="av-alert av-alert--info">
-                    <span class="av-alert__icon">@Html.Icon("info", 20)</span>
-                    <div class="av-alert__body">
-                        <span class="av-alert__title">Màn hình đặt vé này đang ở chế độ minh họa</span>
-                        <span>Không nhập hoặc gửi số thẻ, ngày hết hạn hay mã bảo mật. Luồng thanh toán dùng dữ liệu đặt vé trong hệ thống nằm ở <a class="av-link" href="/ThanhToan/ChoThanhToan">Đặt vé chờ thanh toán</a>.</span>
-                    </div>
-=======
                 <fieldset class="payment-method-picker">
                     <legend class="passenger-block__title">@T("Phương thức thanh toán", "Payment method")</legend>
                     @if (Model.PendingPayment is not null)
@@ -229,7 +203,6 @@
 
                 <div class="payment-fields @(Model.SelectedPayment != "transfer" ? "is-hidden" : null)" data-transfer-fields>
                     <p class="av-caption">@T("Mở QR demo, báo đã chuyển khoản và chờ nhân viên đối soát. Thời hạn giữ chỗ hiển thị ở đầu trang.", "Open the demo QR code, report your transfer and wait for staff to verify it. The hold deadline is shown at the top of the page.")</p>
->>>>>>> Stashed changes
                 </div>
             </section>
 
@@ -249,12 +222,8 @@
                     </a>
                     <button type="submit" class="av-btn av-btn--primary av-btn--lg" disabled="@(!CanUse(Model.SelectedPayment))">
                         @Html.Icon("lock", 17)
-<<<<<<< Updated upstream
-                        <span>Xem kết quả minh họa</span>
-=======
                         <span data-payment-submit data-card-label="@cardLabel" data-transfer-label="@transferLabel"
                               data-vnpay-label="@T("Tiếp tục đến VNPAY Sandbox", "Continue to VNPAY Sandbox")">@submitLabel</span>
->>>>>>> Stashed changes
                     </button>
                 </div>
             </div>
@@ -288,13 +257,8 @@
             <div class="av-alert av-alert--info">
                 <span class="av-alert__icon">@Html.Icon("headset", 20)</span>
                 <div class="av-alert__body">
-<<<<<<< Updated upstream
-                    <span class="av-alert__title">Cần hỗ trợ thanh toán?</span>
-                    <span>Gọi 1900 6868 và cung cấp mã @Model.Pnr.</span>
-=======
                     <span class="av-alert__title">@T("Cần hỗ trợ thanh toán?", "Need help with your payment?")</span>
                     <span>@T($"Gọi {supportHotline} và cung cấp mã {Model.Pnr}.", $"Call {supportHotline} with booking reference {Model.Pnr}.")</span>
->>>>>>> Stashed changes
                 </div>
             </div>
         </aside>

@@ -198,6 +198,7 @@
   top: 0;
   z-index: 30;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 20px;
   min-height: var(--av-toolbar-h);
@@ -205,6 +206,8 @@
   background: #fff;
   border-bottom: 1px solid var(--av-border);
 }
+
+.admin-topbar .av-language { flex: none; }
 
 .admin-menu-btn {
   display: none;
@@ -1308,8 +1311,6 @@
   margin: 0;
 }
 
-<<<<<<< Updated upstream
-=======
 /* ================================================== layout compat (GĐ2/Admin/Manager layout class names) ================================================== */
 .admin-side { position: fixed; inset: 0 auto 0 0; z-index: 40; width: var(--av-sidebar-w); display: flex; flex-direction: column; background: var(--av-navy); color: var(--av-text-on-dark); overflow-y: auto; overscroll-behavior: contain; }
 .admin-side__top { padding: 32px 32px 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -1362,7 +1363,6 @@
   .admin-topbar__name { display: none; }
 }
 
->>>>>>> Stashed changes
 /* ------------------------------------------------------------ responsive */
 
 @media (max-width: 1360px) {

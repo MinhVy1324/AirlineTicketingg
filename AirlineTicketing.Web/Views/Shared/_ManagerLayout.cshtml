@@ -7,11 +7,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<<<<<<< Updated upstream
-    <title>@ViewData["Title"] · AeroViet Manager</title>
-=======
     <title>@ViewData["Title"] · @T("AeroViet Quản lý", "AeroViet Operations")</title>
->>>>>>> Stashed changes
     <meta name="robots" content="noindex, nofollow" />
     <link rel="stylesheet" href="~/css/fonts.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/tokens.css" asp-append-version="true" />
@@ -28,20 +24,6 @@
     <div class="admin-shell">
         <label for="admin-nav-toggle" class="admin-scrim" aria-hidden="true"></label>
 
-<<<<<<< Updated upstream
-        <aside class="admin-sidebar">
-            <a class="admin-brand" href="/quan-ly" aria-label="AeroViet · Tổng quan vận hành">
-                <span class="admin-brand__mark">@Html.Icon("plane", 23)</span>
-                <span class="admin-brand__name">AeroViet</span>
-            </a>
-
-            <div class="admin-workspace">
-                <span class="admin-workspace__eyebrow">KHÔNG GIAN LÀM VIỆC</span>
-                <span class="admin-workspace__name">@ManagerNav.WorkspaceName</span>
-            </div>
-
-            <nav class="admin-nav" aria-label="Điều hướng vận hành">
-=======
         <aside id="staff-navigation" class="admin-side" aria-label="@T("Điều hành vận hành", "Operations")">
             <div class="admin-side__top">
                 <a class="admin-brand" href="/quan-ly">
@@ -58,43 +40,18 @@
             </div>
 
             <nav class="admin-nav" aria-label="@T("Mục điều hành", "Operations sections")">
->>>>>>> Stashed changes
                 @foreach (var item in ManagerNav.Items)
                 {
-                    var isActive = item.Key == activeNav;
-                    <a class="admin-nav__link @(isActive ? "is-active" : null)" href="@item.Href"
+                    var isActive = activeNav == item.Key;
+                    <a class="admin-nav__item @(isActive ? "is-active" : null)"
+                       href="@item.Href"
                        aria-current="@(isActive ? "page" : null)">
-<<<<<<< Updated upstream
-                        @Html.Icon(item.Icon, 19)
-                        <span>@item.Label</span>
-=======
                         <span class="admin-nav__icon">@Html.Icon(item.Icon, 18)</span>
                         <span>@item.DisplayLabel</span>
->>>>>>> Stashed changes
                     </a>
                 }
-                <a class="admin-nav__link" href="/Dashboard">
-                    @Html.Icon("layout-dashboard", 19)
-                    <span>Dashboard dữ liệu</span>
-                </a>
-                <a class="admin-nav__link" href="/ThanhToan/LichSu">
-                    @Html.Icon("credit-card", 19)
-                    <span>Thanh toán &amp; hoàn tiền</span>
-                </a>
             </nav>
 
-<<<<<<< Updated upstream
-            <div class="admin-scope">
-                @Html.Icon("shield-check", 20)
-                <span class="admin-scope__title">@ManagerNav.ScopeTitle</span>
-                <span class="admin-scope__text">@ManagerNav.ScopeText</span>
-            </div>
-
-            <a class="admin-help" href="/quan-ly/doi-hoan">
-                @Html.Icon("help", 20)
-                <span>Hỗ trợ nội bộ</span>
-            </a>
-=======
             <div class="admin-side__scope" role="note">
                 <p class="admin-side__scope-title">@T(ManagerNav.ScopeTitle, "Operations permissions")</p>
                 <p class="admin-side__scope-text">@T(ManagerNav.ScopeText, "Permission grants and security settings are managed by administrators.")</p>
@@ -104,48 +61,20 @@
                 @T("Phiên bản 1.0 · Dữ liệu theo hệ thống.", "Version 1.0 · Live system data.")<br />
                 @T("Quyền truy cập theo vai trò được cấp.", "Access is based on the assigned role.")
             </p>
->>>>>>> Stashed changes
         </aside>
 
-        <div class="admin-area">
+        <div class="admin-main">
             <header class="admin-topbar">
-<<<<<<< Updated upstream
-                <label for="admin-nav-toggle" class="admin-menu-btn" aria-label="Mở hoặc đóng menu vận hành">
-                    @Html.Icon("layout-dashboard", 20)
-                </label>
-
-                <nav class="admin-crumb" aria-label="Bạn đang ở">
-                    <span>AeroViet Workspace</span>
-                    <span class="admin-crumb__sep" aria-hidden="true">/</span>
-                    <span>Manager</span>
-=======
                 <button type="button" class="admin-topbar__menu" data-staff-nav-open aria-label="@T("Mở điều hướng", "Open navigation")" aria-expanded="false" aria-controls="staff-navigation">
                     @Html.Icon("menu", 20)
                 </button>
 
                 <nav class="admin-crumb" aria-label="@T("Đường dẫn", "Breadcrumb")">
                     <a href="/quan-ly">@T("Quản lý", "Operations")</a>
->>>>>>> Stashed changes
                     <span class="admin-crumb__sep" aria-hidden="true">/</span>
                     <span class="admin-crumb__current">@crumb</span>
                 </nav>
 
-<<<<<<< Updated upstream
-                <div class="admin-session">
-                    <a class="admin-bell" href="/quan-ly/doi-hoan" aria-label="Xem yêu cầu cần xử lý">
-                        @Html.Icon("bell", 20)
-                    </a>
-                    <span class="admin-session__sep" aria-hidden="true"></span>
-                    <span class="admin-avatar">@((User.Identity?.Name ?? "U")[0])</span>
-                    <span class="admin-user">
-                        <strong>@(User.FindFirst(System.Security.Claims.ClaimTypes.GivenName)?.Value ?? User.Identity?.Name)</strong>
-                        <span>@User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value</span>
-                    </span>
-                    <form asp-controller="Account" asp-action="Logout" method="post" class="m-0">
-                        @Html.AntiForgeryToken()
-                        <button type="submit" class="admin-nav__link">Đăng xuất</button>
-                    </form>
-=======
                 <span class="admin-topbar__sep" aria-hidden="true"></span>
 
                 <p class="admin-topbar__note">
@@ -165,30 +94,22 @@
                         <span>@T("Quản lý vận hành", "Operations manager")</span>
                     </span>
                     <a class="av-link av-link--sm" href="/dang-xuat">@T("Đăng xuất", "Sign out")</a>
->>>>>>> Stashed changes
                 </div>
                 <partial name="_LanguageSwitcher" />
             </header>
 
-<<<<<<< Updated upstream
-            <main class="admin-main" role="main">
-=======
             <main id="main-content" class="admin-content" tabindex="-1">
->>>>>>> Stashed changes
                 @RenderBody()
             </main>
 
             <footer class="admin-footer">
-<<<<<<< Updated upstream
-                <span>AeroViet · Hệ thống bán vé máy bay</span>
-                <span>Dữ liệu mẫu · Giờ Việt Nam (UTC+7)</span>
-=======
                 <span>@T("AeroViet · Hệ thống bán vé máy bay", "AeroViet · Flight booking system")</span>
                 <span>@T("Dữ liệu hệ thống · Giờ Việt Nam (UTC+7)", "System data · Vietnam time (UTC+7)")</span>
->>>>>>> Stashed changes
             </footer>
         </div>
     </div>
+
+    <partial name="_InstanceBadge" />
 
     <script src="~/js/site.js" asp-append-version="true"></script>
     <partial name="_InteractionFeedback" />

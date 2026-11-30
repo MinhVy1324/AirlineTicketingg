@@ -74,11 +74,7 @@
                     <h2 class="av-card__title">@T("Sự kiện hệ thống", "System events")</h2>
                     <span class="av-caption">@T("Giờ Việt Nam (UTC+7) · Chỉ đọc, không sửa hoặc xóa", "Vietnam time (UTC+7) · Read-only")</span>
                 </div>
-<<<<<<< Updated upstream
-                <a class="av-link" href="/admin/nhat-ky">
-=======
                 <a class="av-link" href="/admin/nhat-ky?export=csv&tu-ngay=@Uri.EscapeDataString(Context.Request.Query["tu-ngay"].ToString())&nguoi-thuc-hien=@Uri.EscapeDataString(Context.Request.Query["nguoi-thuc-hien"].ToString())&loai-thao-tac=@Uri.EscapeDataString(Context.Request.Query["loai-thao-tac"].ToString())" data-feedback-download>
->>>>>>> Stashed changes
                     @Html.Icon("download", 15)
                     <span>@Model.ExportText</span>
                 </a>

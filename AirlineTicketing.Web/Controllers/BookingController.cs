@@ -1,33 +1,3 @@
-<<<<<<< Updated upstream
-using AirlineTicketing.Web.Demo;
-using Microsoft.AspNetCore.Mvc;
-
-namespace AirlineTicketing.Web.Controllers;
-
-public class BookingController : Controller
-{
-    [HttpGet("/dat-ve/hanh-khach")]
-    public IActionResult Passengers() => View(DemoCatalog.Passengers());
-
-    [HttpPost("/dat-ve/hanh-khach")]
-    [ValidateAntiForgeryToken]
-    public IActionResult Passengers(IFormCollection form) =>
-        RedirectToAction(nameof(Checkout));
-
-    [HttpGet("/dat-ve/hanh-khach/kiem-tra")]
-    public IActionResult ReviewPassengers() => View("Passengers", DemoCatalog.ReviewPassengers());
-
-    [HttpGet("/dat-ve/thanh-toan")]
-    public IActionResult Checkout() => View(DemoCatalog.Checkout());
-
-    [HttpPost("/dat-ve/thanh-toan")]
-    [ValidateAntiForgeryToken]
-    public IActionResult Checkout(IFormCollection form) =>
-        RedirectToAction(nameof(Success));
-
-    [HttpGet("/dat-ve/thanh-cong")]
-    public IActionResult Success() => View(DemoCatalog.Success());
-=======
 using AirlineTicketing.BUS;
 using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
@@ -481,21 +451,17 @@ public class BookingController(
         }
         return View(JourneyBookingBuilder.UsesJourney(booking) ? "JourneySuccess" : "Success", ToBookingViewModel(booking, await cauHinhHeThong.LayChinhSachAsync(cancellationToken)));
     }
->>>>>>> Stashed changes
 
     [HttpGet("/dat-ve/het-cho")]
-    public IActionResult SoldOut() => View("Unavailable", DemoCatalog.SoldOut());
+    public IActionResult SoldOut() => View("Unavailable", Unavailable("Chuyến bay vừa hết chỗ", "Chỗ bạn chọn đã được giữ bởi hành khách khác. Vui lòng chọn chuyến bay khác."));
 
     [HttpGet("/dat-ve/that-bai")]
-    public IActionResult PaymentFailed() => View(DemoCatalog.PaymentFailed());
+    public IActionResult PaymentFailed() => View(Outcome("Thanh toán chưa thành công", "Đặt chỗ chưa được xác nhận. Bạn có thể thử lại hoặc chọn phương thức khác.", "failure"));
 
     [HttpGet("/dat-ve/het-han")]
-    public IActionResult Expired() => View(DemoCatalog.Expired());
+    public IActionResult Expired() => View(Outcome("Đặt chỗ đã hết hạn", "Thời gian giữ chỗ đã kết thúc. Vui lòng tìm chuyến bay và đặt lại.", "warning"));
 
     [HttpGet("/dat-ve/dang-xuat-ve")]
-<<<<<<< Updated upstream
-    public IActionResult Processing() => View(DemoCatalog.Processing());
-=======
     public IActionResult Processing() => View(Outcome("Đang xử lý", "Yêu cầu của bạn đang được xử lý. Vui lòng kiểm tra lại trong Vé của tôi.", "info"));
 
     private async Task<BookingViewModel?> BuildBookingModelAsync(
@@ -892,5 +858,4 @@ public class BookingController(
             Events = new[] { new OutcomeEvent(now, title, text) }
         };
     }
->>>>>>> Stashed changes
 }

@@ -1,10 +1,15 @@
+using System.Data;
+using System.Text.Json;
+using AirlineTicketing.DAL;
+using AirlineTicketing.Domain;
+using AirlineTicketing.DTO;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
 namespace AirlineTicketing.BUS;
 
-public sealed class VeBUS
+public sealed class VeBUS(AppDbContext dbContext, TimeProvider timeProvider, DatVeOptions options)
 {
-<<<<<<< Updated upstream
-    // Add ticket lookup and management operations here.
-=======
     public async Task<VeDTO> TraCuuAsync(string maVe, string emailXacMinh,
         CancellationToken cancellationToken = default)
     {
@@ -121,5 +126,4 @@ public sealed class VeBUS
         if (ticket.ChuyenBay.GioKhoiHanh <= timeProvider.GetUtcNow().AddHours(TicketRules.ChangeCutoffHours))
             throw new NgoaiLeNghiepVu("QUA_HAN_DOI_HUY", "Chỉ được đổi hoặc hủy trước giờ khởi hành ít nhất 3 tiếng.");
     }
->>>>>>> Stashed changes
 }

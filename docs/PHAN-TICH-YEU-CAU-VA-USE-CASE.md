@@ -216,23 +216,6 @@ Không dùng một trường `TrangThai` để đại diện đồng thời tr�
 
 ## 9. Ánh xạ nghiệp vụ vào mã nguồn
 
-<<<<<<< Updated upstream
-| Thành phần                        | Vai trò                                                                                                  | Tình trạng trong project hiện tại                                                             |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `SanBay`                          | Danh mục sân bay, cần thêm mã IATA/múi giờ/trạng thái theo quy ước.                                      | Đã có entity và EF configuration cơ bản.                                                      |
-| `MayBay`                          | Đăng ký, loại máy bay, cấu hình ghế, trạng thái.                                                         | Đã có entity; cần chốt cấu hình ghế và trạng thái bảo trì.                                    |
-| `TuyenBay`                        | Cặp sân bay đi/đến; quan hệ 1-n với chuyến bay.                                                          | Đã có entity, EF configuration, dữ liệu mẫu và migration.                                     |
-| `ChuyenBay`                       | Lịch khai thác của tuyến bằng máy bay; giờ và trạng thái.                                                | Đã có entity, hiện lưu trực tiếp `SanBayDiId`/`SanBayDenId`; có thể chuyển sang `TuyenBayId`. |
-| `HangVe`, `ChuyenBayHangVe`       | Hạng khoang/loại giá và sức chứa, giá bán theo từng chuyến.                                              | Chưa có; nên tách tồn kho và giá khỏi `ChuyenBay`.                                            |
-| `ChiTietDatVe`                    | Một hành khách trên một chuyến/chặng, giá chốt và phiên bản điều kiện vé.                                | Chưa có; cần bổ sung để hỗ trợ nhiều hành khách/chặng và đổi vé có lịch sử.                   |
-| `DatVe`                           | Booking, người liên hệ, tổng tiền, tiền tệ, trạng thái, hạn giữ chỗ.                                     | Đã có entity cơ bản; cần thêm tổng tiền, tiền tệ, hạn thanh toán và lịch sử.                  |
-| `HanhKhach`                       | Người đi trên vé; tách khỏi người liên hệ.                                                               | Đã có entity, EF configuration, dữ liệu mẫu và migration.                                     |
-| `Ve`                              | Một lần phát hành quyền bay của hành khách trên một chặng; gắn qua `ChiTietDatVe` để giữ lịch sử đổi vé. | Đã có entity cơ bản; cần tham chiếu chi tiết đặt vé và lưu điều kiện/giá bán.                 |
-| `GiaoDichThanhToan` (`ThanhToan`) | Lần thu tiền/hoàn tiền, provider, mã ngoài, trạng thái.                                                  | Đã có entity ThanhToan & HoanTien, idempotency, EF configuration, DTO, BUS, UI và migration.   |
-| `TaiKhoan`                        | Tài khoản người dùng hệ thống, mã hóa mật khẩu PBKDF2, phân quyền (Admin, Nhân viên, Khách hàng).        | Đã có entity TaiKhoan, EF configuration, migration AddTaiKhoanManagement, DTO, BUS và UI.      |
-| `LichSuDatVe`                     | Lịch sử đổi/hủy, lý do, phí/chênh lệch, actor.                                                           | Chưa có; cần bổ sung để audit và đối soát.                                                    |
-| `QuyTacVe`                        | Điều kiện giá, hạn đổi/hủy và phí; cần snapshot phiên bản lúc bán.                                       | Chưa có; nên lưu chính sách có phiên bản và snapshot áp dụng cho từng chi tiết đặt vé.        |
-=======
 | Thành phần | Triển khai hiện tại |
 | --- | --- |
 | Sân bay, máy bay, tuyến và chuyến | Có các entity và cấu hình EF riêng. Chuyến bay tham chiếu tuyến qua TuyenBayId. Tuyến tham chiếu sân bay đi và đến. |
@@ -244,7 +227,6 @@ Không dùng một trường `TrangThai` để đại diện đồng thời tr�
 | Báo cáo doanh thu | ThongKeBUS lấy giao dịch đã thu và đã hoàn cùng đơn vị VND, theo thời điểm ghi nhận UTC+7. Ngày tạo được dùng cho khoản thu thành công cũ thiếu ngày hoàn tất. Báo cáo nhóm theo tuyến, hãng và chuyến bay, có lọc theo số hiệu và xuất CSV. |
 
 Hồ sơ tại /ho-so dùng email đăng nhập để nhận diện tài khoản. Khách có thể cập nhật họ tên và số điện thoại. Thông tin liên hệ của đơn đã tạo được lưu trên DatVe để phục vụ tra cứu và đối soát.
->>>>>>> Stashed changes
 
 
 ## 10. Quy ước đặt tên, định dạng và DTO

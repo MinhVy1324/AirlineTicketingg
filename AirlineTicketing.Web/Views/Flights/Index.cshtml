@@ -3,12 +3,9 @@
     ViewData["Title"] = T("Kết quả tìm chuyến", "Flight search results");
     ViewData["Nav"] = "book";
     var criteria = Model.Criteria;
-<<<<<<< Updated upstream
-=======
     var pricedDays = Model.DayPrices.Where(d => d.HasPrice).ToList();
     var minPrice = pricedDays.Count > 0 ? pricedDays.Min(d => d.Price) : 0m;
     var maxPrice = pricedDays.Count > 0 ? pricedDays.Max(d => d.Price) : 0m;
->>>>>>> Stashed changes
 }
 
 <div class="av-page av-container">
@@ -70,19 +67,6 @@
                         <span class="av-caption">/ @T($"{Model.AvailableCount} chuyến còn chỗ", $"{Model.AvailableCount} flights with seats available")</span>
                     }
                 </h2>
-<<<<<<< Updated upstream
-                <span class="av-badge av-badge--info">Sắp xếp: Đề xuất @Html.Icon("chevron-down", 14)</span>
-            </div>
-
-            <div class="day-chips" aria-label="Giá theo ngày">
-                @foreach (var day in Model.DayPrices)
-                {
-                    <span class="day-chip @(day.IsActive ? "is-active" : null)">
-                        @day.DateText · @Money.Vnd(day.Price)
-                    </span>
-                }
-            </div>
-=======
 
                 <div class="sort-form">
                     <label class="sort-form__label" for="sort-select">@T("Sắp xếp", "Sort")</label>
@@ -174,7 +158,6 @@
                     </p>
                 </section>
             }
->>>>>>> Stashed changes
 
             @if (Model.IsEmpty)
             {
@@ -205,19 +188,8 @@
             }
             else
             {
-                @foreach (var flight in Model.Flights)
+                @for (var i = 0; i < Model.Flights.Count; i++)
                 {
-<<<<<<< Updated upstream
-                    <partial name="_FlightCard" model="flight" />
-                }
-
-                <div class="results-more">
-                    <button type="button" class="av-btn av-btn--outline">
-                        @Html.Icon("chevron-down", 17)
-                        <span>Xem thêm 3 chuyến</span>
-                    </button>
-                </div>
-=======
                     <div class="flight-list__item" data-flight-item data-flight-id="@Model.Flights[i].Flight.Id">
                         <partial name="_FlightCard" model="Model.Flights[i]" />
                     </div>
@@ -234,7 +206,6 @@
                         </button>
                     </div>
                 }
->>>>>>> Stashed changes
             }
         </section>
     </div>

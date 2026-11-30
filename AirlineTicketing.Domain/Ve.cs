@@ -11,8 +11,6 @@ public class Ve
     public string HangVe { get; set; } = string.Empty;
     public decimal GiaVe { get; set; }
     public TrangThaiVe TrangThai { get; set; } = TrangThaiVe.TamGiu;
-<<<<<<< Updated upstream
-=======
     public int HanhLyXachTayKg { get; set; }
     public int HanhLyKyGuiKg { get; set; }
     public decimal PhiDoi { get; set; }
@@ -27,7 +25,6 @@ public class Ve
     public DateTimeOffset? NgayPhatHanh { get; set; }
     public DateTimeOffset? NgayHuy { get; set; }
     public string? LyDoHuy { get; set; }
->>>>>>> Stashed changes
 
     public ChuyenBay ChuyenBay { get; set; } = null!;
     public DatVe DatVe { get; set; } = null!;

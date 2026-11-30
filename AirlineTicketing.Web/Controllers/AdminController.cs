@@ -1,21 +1,21 @@
-using AirlineTicketing.Web.Demo;
+using AirlineTicketing.BUS;
+using AirlineTicketing.DAL;
+using AirlineTicketing.Domain;
+using AirlineTicketing.Web.Infrastructure;
+using AirlineTicketing.Web.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-<<<<<<< Updated upstream
-=======
 using Microsoft.EntityFrameworkCore;
 using static AirlineTicketing.Web.Infrastructure.UiLanguage;
->>>>>>> Stashed changes
 
 namespace AirlineTicketing.Web.Controllers;
 
-[Authorize(Roles = "Admin")]
-public class AdminController : Controller
+[Authorize(Roles = AppRoles.Admin)]
+public class AdminController(AppDbContext db) : Controller
 {
+    private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
+
     [HttpGet("/admin")]
-<<<<<<< Updated upstream
-    public IActionResult Index() => RedirectToAction("Index", "Dashboard");
-=======
     public async Task<IActionResult> Index(CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
@@ -119,22 +119,18 @@ public class AdminController : Controller
             MessageTone = string.IsNullOrWhiteSpace(msg) ? (TempData["tone"] as string ?? tone) : tone
         };
     }
->>>>>>> Stashed changes
 
     [HttpGet("/admin/tai-khoan")]
-    public IActionResult Accounts() => RedirectToAction("Index", "QuanLyTaiKhoan");
+    public async Task<IActionResult> Accounts(int? id, CancellationToken ct)
+        => View(await BuildAccountsVmAsync(id, ct));
 
     [HttpGet("/admin/tai-khoan/khoa")]
-    public IActionResult LockAccount() => View("Accounts", DemoCatalog.AdminAccounts(showLockDialog: true));
+    public async Task<IActionResult> LockAccount(int? id, CancellationToken ct)
+    {
+        if (!id.HasValue) return RedirectToAction(nameof(Accounts));
+        return View("Accounts", await BuildAccountsVmAsync(id, ct, showLock: true));
+    }
 
-<<<<<<< Updated upstream
-    [HttpPost("/admin/tai-khoan/khoa")]
-    [ValidateAntiForgeryToken]
-    public IActionResult LockAccount(IFormCollection form) => RedirectToAction(nameof(Accounts));
-
-    [HttpGet("/admin/vai-tro")]
-    public IActionResult Roles() => RedirectToAction("Index", "QuanLyTaiKhoan");
-=======
     [HttpPost("/admin/tai-khoan/khoa")][ValidateAntiForgeryToken]
     public async Task<IActionResult> LockAccount(IFormCollection form, CancellationToken ct)
     {
@@ -301,27 +297,23 @@ public class AdminController : Controller
             ControlUpdated = DateTimeOffset.UtcNow.ToOffset(Vn).ToString("dd/MM/yyyy · HH:mm")
         });
     }
->>>>>>> Stashed changes
 
-    [HttpPost("/admin/vai-tro")]
-    [ValidateAntiForgeryToken]
-    public IActionResult Roles(IFormCollection form) => RedirectToAction("Index", "QuanLyTaiKhoan");
+    [HttpPost("/admin/vai-tro")][ValidateAntiForgeryToken]
+    public async Task<IActionResult> Roles(IFormCollection form, CancellationToken ct)
+    {
+        await WriteAuditAsync("Xác nhận phân quyền", "Vai trò hệ thống (GĐ2)", "Thành công", "Phân quyền được kiểm soát bởi vai trò Admin/Manager/Khách hàng; ma trận hiển thị theo quy tắc nghiệp vụ.", ct);
+        TempData["msg"] = "Đã ghi nhận. Phân quyền trên GĐ2 được kiểm soát theo vai trò hệ thống (Admin/Manager/Khách hàng).";
+        TempData["tone"] = "info";
+        return RedirectToAction(nameof(Roles));
+    }
 
     [HttpGet("/admin/danh-muc")]
-    public IActionResult Catalog(string? tab) => View(DemoCatalog.AdminCatalog(tab));
+    public async Task<IActionResult> Catalog(string? tab, int? id, string? q, CancellationToken ct)
+    {
+        var tabQuery = (tab ?? "").Trim().ToLowerInvariant();
+        var key = tabQuery switch { "hang-bay" => "airlines", "tuyen-bay" => "routes", "tau-bay" => "aircraft", "hang-ghe" => "cabin", _ => "airports" };
+        string EditHref(string k, int eid) => k == "airports" ? $"/admin/danh-muc?id={eid}" : $"/admin/danh-muc?tab={tabQuery}&id={eid}";
 
-<<<<<<< Updated upstream
-    [HttpPost("/admin/danh-muc")]
-    [ValidateAntiForgeryToken]
-    public IActionResult Catalog(IFormCollection form) => RedirectToAction(nameof(Catalog));
-
-    [HttpGet("/admin/cau-hinh")]
-    public IActionResult Settings() => View(DemoCatalog.AdminSettings());
-
-    [HttpPost("/admin/cau-hinh")]
-    [ValidateAntiForgeryToken]
-    public IActionResult Settings(IFormCollection form) => RedirectToAction(nameof(Settings));
-=======
         var airports = await db.SanBays.AsNoTracking().OrderBy(a => a.MaSanBay).ToListAsync(ct);
         var airlines = await db.HangHangKhongS.AsNoTracking().OrderBy(a => a.MaHang).ToListAsync(ct);
         var routes = await db.TuyenBays.AsNoTracking().Include(r => r.SanBayDi).Include(r => r.SanBayDen).OrderBy(r => r.SanBayDi.MaSanBay).ThenBy(r => r.SanBayDen.MaSanBay).ToListAsync(ct);
@@ -567,16 +559,86 @@ public class AdminController : Controller
         if (digits.Count(c => c == '.') > 1) digits = digits.Replace(".", "");
         return decimal.TryParse(digits, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : fallback;
     }
->>>>>>> Stashed changes
 
     [HttpGet("/admin/nhat-ky")]
-    public IActionResult Audit() => View(DemoCatalog.AdminAudit());
+    public async Task<IActionResult> Audit(string? tu_ngay, string? nguoi_thuc_hien, string? loai_thao_tac, string? q, string? export, CancellationToken ct)
+    {
+        // view posts name="tu-ngay" etc; MVC binds hyphens variably, also accept Request.Query
+        tu_ngay ??= Request.Query["tu-ngay"].ToString();
+        nguoi_thuc_hien ??= Request.Query["nguoi-thuc-hien"].ToString();
+        loai_thao_tac ??= Request.Query["loai-thao-tac"].ToString();
 
-    [HttpPost("/admin/nhat-ky")]
-    [ValidateAntiForgeryToken]
+        var query = db.NhatKyHoatDongs.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(loai_thao_tac) && !loai_thao_tac.Contains("Tất cả", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(n => n.HanhDong.Contains(loai_thao_tac) || n.DoiTuong.Contains(loai_thao_tac));
+        if (!string.IsNullOrWhiteSpace(nguoi_thuc_hien) && !nguoi_thuc_hien.Contains("Tất cả", StringComparison.OrdinalIgnoreCase))
+        {
+            var actor = nguoi_thuc_hien.Split('/')[0].Trim();
+            if (!string.IsNullOrWhiteSpace(actor)) query = query.Where(n => n.TenNguoiDung.Contains(actor) || n.VaiTro.Contains(actor));
+        }
+        // best-effort date range parse from "dd/MM/yyyy – dd/MM/yyyy" or "dd/MM/yyyy - dd/MM/yyyy"
+        if (!string.IsNullOrWhiteSpace(tu_ngay))
+        {
+            var parts = tu_ngay.Split(new[] { '–', '-', '—' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length >= 1 && DateTime.TryParseExact(parts[0].Trim(), "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d1))
+            {
+                var fromUtc = new DateTimeOffset(d1, Vn).ToUniversalTime();
+                query = query.Where(n => n.ThoiGian >= fromUtc);
+                if (parts.Length >= 2 && DateTime.TryParseExact(parts[1].Trim(), "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d2))
+                {
+                    var toUtc = new DateTimeOffset(d2.AddDays(1), Vn).ToUniversalTime();
+                    query = query.Where(n => n.ThoiGian < toUtc);
+                }
+                else
+                {
+                    var toUtc = new DateTimeOffset(d1.AddDays(1), Vn).ToUniversalTime();
+                    query = query.Where(n => n.ThoiGian < toUtc);
+                }
+            }
+        }
+
+        var list = await query.OrderByDescending(n => n.ThoiGian).Take(500).ToListAsync(ct);
+        if (string.Equals(export, "csv", StringComparison.OrdinalIgnoreCase))
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("ThoiDiem,NguoiThucHien,VaiTro,ThaoTac,DoiTuong,KetQua,ChiTiet,IP");
+            foreach (var n in list)
+            {
+                string Esc(string? s) => "\"" + (s ?? "").Replace("\"", "\"\"") + "\"";
+                sb.AppendLine(string.Join(",", Esc(n.ThoiGian.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm:ss")), Esc(n.TenNguoiDung), Esc(n.VaiTro), Esc(n.HanhDong), Esc(n.DoiTuong), Esc(n.KetQua.ToString()), Esc(n.ChiTiet), Esc(n.DiaChiIp)));
+            }
+            return File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", $"nhat-ky-{DateTimeOffset.UtcNow:yyyyMMddHHmm}.csv");
+        }
+
+        var rows = list.Take(200).Select(n => new AdminAuditRow(
+            n.ThoiGian.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm:ss"),
+            $"{n.TenNguoiDung} / {n.VaiTro}", n.HanhDong, n.DoiTuong,
+            n.KetQua.ToString(), n.KetQua == KetQuaNhatKy.ThanhCong ? "success" : "danger")).ToList();
+        var first = list.FirstOrDefault();
+        var fromDisp = ""; var toDisp = "";
+        if (!string.IsNullOrWhiteSpace(tu_ngay))
+        {
+            var dp = tu_ngay.Split(new[] { '–', '-', '—' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            fromDisp = dp.Length > 0 ? dp[0] : tu_ngay; toDisp = dp.Length > 1 ? dp[1] : fromDisp;
+        }
+        return View(new AdminAuditViewModel
+        {
+            FromDate = fromDisp, ToDate = toDisp, ActorFilter = string.IsNullOrWhiteSpace(nguoi_thuc_hien) ? "Tất cả người dùng" : nguoi_thuc_hien, TypeFilter = string.IsNullOrWhiteSpace(loai_thao_tac) ? "Tất cả thao tác" : loai_thao_tac,
+            Rows = rows,
+            ResultText = $"Hiển thị {rows.Count}/{list.Count} sự kiện (dữ liệu thực)",
+            Detail = first == null ? new AdminAuditDetailViewModel { Title = "Chưa có sự kiện phù hợp", Subtitle = "", Left = Array.Empty<AdminDetailField>(), Right = Array.Empty<AdminDetailField>(), Content = "" } : new AdminAuditDetailViewModel
+            {
+                Title = $"Chi tiết · {first.MaNhatKy}",
+                Subtitle = $"{first.HanhDong} · {first.ThoiGian.ToOffset(Vn):dd/MM/yyyy HH:mm:ss}",
+                Left = new[] { new AdminDetailField("Người thực hiện", first.TenNguoiDung), new AdminDetailField("Vai trò", first.VaiTro), new AdminDetailField("IP", first.DiaChiIp ?? "—") },
+                Right = new[] { new AdminDetailField("Đối tượng", first.DoiTuong), new AdminDetailField("Kết quả", first.KetQua.ToString()), new AdminDetailField("Chi tiết", first.ChiTiet ?? "—") },
+                Content = first.ChiTiet ?? ""
+            }
+        });
+    }
+
+    [HttpPost("/admin/nhat-ky")][ValidateAntiForgeryToken]
     public IActionResult Audit(IFormCollection form) => RedirectToAction(nameof(Audit));
-<<<<<<< Updated upstream
-=======
 
     private async Task WriteAuditAsync(string hanhDong, string doiTuong, string ketQuaText, string? chiTiet, CancellationToken ct)
     {
@@ -597,5 +659,4 @@ public class AdminController : Controller
         });
         await db.SaveChangesAsync(ct);
     }
->>>>>>> Stashed changes
 }

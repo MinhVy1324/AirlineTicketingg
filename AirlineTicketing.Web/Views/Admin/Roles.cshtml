@@ -12,9 +12,6 @@
         </div>
     </header>
 
-<<<<<<< Updated upstream
-    <section class="admin-roles" aria-label="Các vai trò trong hệ thống">
-=======
     @if (TempData["msg"] is string rmsg)
     {
         var tone = TempData["tone"] as string ?? "info";
@@ -22,7 +19,6 @@
     }
 
     <section class="admin-roles" aria-label="@T("Các vai trò trong hệ thống", "System roles")">
->>>>>>> Stashed changes
         @foreach (var role in Model.Roles)
         {
             <article class="admin-role">

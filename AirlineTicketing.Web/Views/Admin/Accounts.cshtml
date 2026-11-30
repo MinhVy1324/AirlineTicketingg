@@ -10,15 +10,8 @@
             <h1 class="admin-page-title">@T("Quản lý tài khoản", "Account management")</h1>
             <p class="admin-page-subtitle">@T("Cấp quyền truy cập phù hợp, theo dõi và bảo vệ tài khoản hệ thống.", "Manage access permissions and monitor system accounts.")</p>
         </div>
-        <button type="button" class="av-btn av-btn--primary">
+        <a class="av-btn av-btn--primary" href="/admin/tai-khoan/tao">
             @Html.Icon("plus", 17)
-<<<<<<< Updated upstream
-            <span>Tạo tài khoản nhân sự</span>
-        </button>
-    </header>
-
-    <section class="admin-kpis admin-kpis--compact" aria-label="Thống kê tài khoản">
-=======
             <span>@T("Tạo tài khoản nhân sự", "Create staff account")</span>
         </a>
     </header>
@@ -32,7 +25,6 @@
     }
 
     <section class="admin-kpis admin-kpis--compact" aria-label="@T("Thống kê tài khoản", "Account statistics")">
->>>>>>> Stashed changes
         @foreach (var kpi in Model.Stats)
         {
             <article class="admin-kpi admin-kpi--compact">
@@ -145,7 +137,10 @@
                 </div>
 
                 <div class="admin-detail-actions">
-                    <button type="button" class="av-btn av-btn--ghost">@Model.Detail.PrimaryActionText</button>
+                    @if (Model.Detail.Id > 0)
+                    {
+                        <a class="av-btn av-btn--ghost" href="@Model.Detail.PrimaryActionHref?id=@Model.Detail.Id">@Model.Detail.PrimaryActionText</a>
+                    }
                     <a class="av-btn av-btn--ghost admin-text-danger" href="@Model.Detail.DangerActionHref">@Model.Detail.DangerActionText</a>
                 </div>
             </div>
@@ -175,25 +170,18 @@
 
 @if (Model.ShowLockDialog)
 {
-<<<<<<< Updated upstream
-=======
     var isLocking = Model.LockDialog.IsLocking;
->>>>>>> Stashed changes
     <div class="av-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="lock-account-title">
         <a class="av-modal__backdrop" href="@Model.LockDialog.CancelHref" aria-label="@T("Đóng hộp thoại", "Close dialog")"></a>
 
-        <form class="av-modal__panel" method="post" action="@Model.LockDialog.SubmitHref">
+        <form class="av-modal__panel" method="post" action="@Model.LockDialog.SubmitHref?id=@Context.Request.Query["id"]">
             @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Context.Request.Query["id"]" />
 
             <div class="av-modal__head">
                 <div class="admin-modal__head-main">
-<<<<<<< Updated upstream
-                    <h2 class="av-modal__title" id="lock-account-title">Khóa tài khoản @Model.LockDialog.AccountName?</h2>
-                    <p class="av-caption">Tài khoản / Xác nhận khóa · Thao tác chưa được thực hiện</p>
-=======
                     <h2 class="av-modal__title" id="lock-account-title">@(isLocking ? T("Khóa tài khoản", "Lock account") : T("Mở khóa tài khoản", "Unlock account")) @Model.LockDialog.AccountName?</h2>
                     <p class="av-caption">@T("Tài khoản / Xác nhận thao tác", "Accounts / Confirm action")</p>
->>>>>>> Stashed changes
                 </div>
                 <a class="admin-modal__close" href="@Model.LockDialog.CancelHref" aria-label="@T("Đóng", "Close")">
                     @Html.Icon("x", 24)
@@ -215,40 +203,15 @@
                 </div>
             </div>
 
-            <div class="av-alert av-alert--warning">
-                <span class="av-alert__icon">@Html.Icon("alert", 20)</span>
+            <div class="av-alert @(isLocking ? "av-alert--warning" : "av-alert--info")">
+                <span class="av-alert__icon">@Html.Icon(isLocking ? "alert" : "info", 20)</span>
                 <div class="av-alert__body">
-<<<<<<< Updated upstream
-                    <span class="av-alert__title">Tài khoản sẽ không thể tiếp tục truy cập</span>
-                    <span>
-                        Kết thúc tất cả phiên truy cập hiện tại và ngăn đăng nhập mới. Dữ liệu đặt chỗ và
-                        lịch sử xử lý vẫn được giữ nguyên; không xóa tài khoản.
-                    </span>
-=======
                     <span class="av-alert__title">@(isLocking ? T("Tài khoản sẽ không thể tiếp tục truy cập", "The account will lose access") : T("Tài khoản sẽ có thể đăng nhập trở lại", "The account can sign in again"))</span>
                     <span>@(isLocking ? T("Các phiên hiện tại sẽ không còn hiệu lực mới. Dữ liệu đặt chỗ và lịch sử vẫn được giữ nguyên; không xóa tài khoản.", "Existing sessions will end. Bookings and history are retained, and the account remains on file.") : T("Sau khi mở khóa, tài khoản có thể đăng nhập lại theo vai trò được cấp.", "Unlocking restores sign-in access for the assigned role."))</span>
->>>>>>> Stashed changes
                 </div>
             </div>
 
             <label class="av-field">
-<<<<<<< Updated upstream
-                <span class="av-label">Lý do khóa tài khoản <span class="req">*</span></span>
-                <span class="av-control av-control--area">
-                    <textarea name="reason" rows="3" required>@Model.LockDialog.Reason</textarea>
-                </span>
-                <span class="av-field__hint">Bắt buộc nhập lý do. Thao tác và người thực hiện được ghi vào nhật ký.</span>
-            </label>
-
-            <p class="av-caption admin-modal__note">
-                Bạn đang thao tác với vai trò Admin · @DemoCatalog.AdminName. Không cho phép tự khóa Admin đang thao tác
-                hoặc khóa Admin hoạt động cuối cùng.
-            </p>
-
-            <div class="av-modal__foot">
-                <a class="av-btn av-btn--outline" href="@Model.LockDialog.CancelHref">Hủy thao tác</a>
-                <button type="submit" class="av-btn av-btn--danger">Khóa tài khoản</button>
-=======
                 <span class="av-label">@T("Lý do", "Reason") @(isLocking ? T("khóa", "for locking") : T("mở khóa", "for unlocking")) <span class="req">*</span></span>
                 <span class="av-control av-control--area">
                     <textarea name="reason" rows="3" required>@Model.LockDialog.Reason</textarea>
@@ -263,13 +226,10 @@
             <div class="av-modal__foot">
                 <a class="av-btn av-btn--outline" href="@Model.LockDialog.CancelHref">@T("Hủy thao tác", "Cancel action")</a>
                 <button type="submit" class="av-btn @(isLocking ? "av-btn--danger" : "av-btn--primary")">@(isLocking ? T("Khóa tài khoản", "Lock account") : T("Mở khóa tài khoản", "Unlock account"))</button>
->>>>>>> Stashed changes
             </div>
         </form>
     </div>
 }
-<<<<<<< Updated upstream
-=======
 
 @if (Model.ShowFormDialog)
 {
@@ -304,4 +264,3 @@
         </form>
     </div>
 }
->>>>>>> Stashed changes

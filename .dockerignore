@@ -7,3 +7,5 @@
 .env
 .env.*
 docs/
+**/App_Data/
+output/

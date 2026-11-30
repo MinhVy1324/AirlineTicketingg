@@ -1,28 +1,3 @@
-<<<<<<< Updated upstream
-using AirlineTicketing.Web.Demo;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
-
-namespace AirlineTicketing.Web.Controllers;
-
-[Authorize(Roles = "Admin,NhanVien")]
-public class ManagerController : Controller
-{
-    [HttpGet("/quan-ly")]
-    public IActionResult Index() => RedirectToAction("Index", "Dashboard");
-
-    [HttpGet("/quan-ly/lich-bay")]
-    public IActionResult Schedules([FromQuery(Name = "hop-thoai")] string? hopThoai) =>
-        View(DemoCatalog.ManagerSchedules(hopThoai));
-
-    [HttpPost("/quan-ly/lich-bay")]
-    [ValidateAntiForgeryToken]
-    public IActionResult Schedules(IFormCollection form) => RedirectToAction(nameof(Schedules));
-
-    [HttpPost("/quan-ly/lich-bay/huy-chuyen")]
-    [ValidateAntiForgeryToken]
-    public IActionResult CancelFlight(IFormCollection form) => RedirectToAction(nameof(Schedules));
-=======
 using System.Globalization;
 using System.Security.Claims;
 using System.Text;
@@ -562,38 +537,57 @@ public class ManagerController(
 
         return RedirectToAction(nameof(Schedules), new { ngay = form["ngay"].ToString() });
     }
->>>>>>> Stashed changes
 
     [HttpPost("/quan-ly/lich-bay/doi-gia")]
     [ValidateAntiForgeryToken]
-    public IActionResult ChangePrice(IFormCollection form) => RedirectToAction(nameof(Schedules));
+    public async Task<IActionResult> ChangePrice(IFormCollection form, CancellationToken cancellationToken)
+    {
+        var id = ParseInt(form["chuyen-bay-id"]);
+        var price = ParseMoney(form["gia-moi"]);
+        var chuyenBay = FlightServices.ChuyenBay(dbContext);
+        var result = await chuyenBay.DoiGiaAsync(id, price, cancellationToken);
+
+        TempData["ScheduleMessage"] = result.ThanhCong ? "Đã cập nhật giá cơ bản." : result.Loi;
+        TempData["ScheduleTone"] = result.ThanhCong ? "success" : "danger";
+
+        return RedirectToAction(nameof(Schedules), new { ngay = form["ngay"].ToString(), chon = id });
+    }
 
     [HttpGet("/quan-ly/dat-ve")]
-    public IActionResult Bookings(string? q) => View(DemoCatalog.ManagerBookings());
+    public async Task<IActionResult> Bookings(string? q, CancellationToken cancellationToken) =>
+        View(new BookingAdminViewModel
+        {
+            TuKhoa = q,
+            DatVes = await datVeBUS.DanhSachQuanLyAsync(q, cancellationToken: cancellationToken),
+            Message = TempData["BookingMessage"] as string,
+            MessageTone = TempData["BookingTone"] as string ?? "info"
+        });
 
     [HttpPost("/quan-ly/dat-ve")]
     [ValidateAntiForgeryToken]
     public IActionResult Bookings(IFormCollection form) => RedirectToAction(nameof(Bookings));
 
-<<<<<<< Updated upstream
-=======
     [HttpPost("/quan-ly/dat-ve/xac-nhan-thanh-toan")]
     [ValidateAntiForgeryToken]
     public IActionResult ConfirmTransferPayment([FromForm] string? pnr) =>
         RedirectToAction(nameof(VnpayManagerController.Index), "VnpayManager", new { q = pnr, kenh = "qr" });
 
->>>>>>> Stashed changes
     [HttpGet("/quan-ly/doi-hoan")]
-    public IActionResult ChangeRefunds(
+    public async Task<IActionResult> ChangeRefunds(
         string? tab,
-        [FromQuery(Name = "hop-thoai")] string? hopThoai) =>
-        View(DemoCatalog.ManagerChangeRefunds(tab, hopThoai));
+        int? id,
+        string? q,
+        string? loai,
+        string? ngay,
+        [FromQuery(Name = "hop-thoai")] string? hopThoai,
+        CancellationToken cancellationToken)
+    {
+        var activeTab = NormalizeRefundTab(tab);
+        var statusCounts = await dbContext.YeuCauDoiHoans.AsNoTracking()
+            .GroupBy(x => x.TrangThai)
+            .Select(group => new { group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
 
-<<<<<<< Updated upstream
-    [HttpPost("/quan-ly/doi-hoan/duyet")]
-    [ValidateAntiForgeryToken]
-    public IActionResult ApproveRefund(IFormCollection form) => RedirectToAction(nameof(ChangeRefunds));
-=======
         var total = statusCounts.Sum(x => x.Count);
         var pending = CountOf(statusCounts.Select(x => (x.Key, x.Count)), TrangThaiYeuCau.ChoDuyet);
         var approved = CountOf(statusCounts.Select(x => (x.Key, x.Count)), TrangThaiYeuCau.DaDuyet);
@@ -791,7 +785,6 @@ public class ManagerController(
             "da-duyet",
             request.Id);
     }
->>>>>>> Stashed changes
 
     [HttpPost("/quan-ly/doi-hoan/hoan-tat-demo")]
     [ValidateAntiForgeryToken]
@@ -812,20 +805,6 @@ public class ManagerController(
 
     [HttpPost("/quan-ly/doi-hoan/tu-choi")]
     [ValidateAntiForgeryToken]
-<<<<<<< Updated upstream
-    public IActionResult RejectRefund(IFormCollection form) => RedirectToAction(nameof(ChangeRefunds));
-
-    [HttpGet("/quan-ly/bao-cao")]
-    public IActionResult Reports() => RedirectToAction("Index", "BaoCao");
-
-    [HttpPost("/quan-ly/bao-cao")]
-    [ValidateAntiForgeryToken]
-    public IActionResult Reports(IFormCollection form) => RedirectToAction("Index", "BaoCao");
-
-    [HttpPost("/quan-ly/bao-cao/xuat")]
-    [ValidateAntiForgeryToken]
-    public IActionResult ExportReport(IFormCollection form) => RedirectToAction(nameof(Reports));
-=======
     public async Task<IActionResult> RejectRefund(IFormCollection form, CancellationToken cancellationToken)
     {
         var id = ParseInt(form["yeu-cau-id"]);
@@ -1507,5 +1486,4 @@ public class ManagerController(
             ? amount
             : 0;
     }
->>>>>>> Stashed changes
 }

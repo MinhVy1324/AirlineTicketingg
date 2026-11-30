@@ -40,11 +40,7 @@
                 <strong class="av-title-20">@T("Nhóm:", "Group total:") @Money.Vnd(Model.PartyTotal.Value)</strong>
             }
             <a class="av-btn av-btn--primary av-btn--sm"
-<<<<<<< Updated upstream
-               asp-controller="Booking" asp-action="Passengers">Chọn chuyến</a>
-=======
                href="@(Model.SelectUrl ?? Url.Action("Passengers", "Booking", new { flightId = flight.Id }))">@BookingUiText.Text(Model.SelectLabel)</a>
->>>>>>> Stashed changes
         </div>
     </div>
 

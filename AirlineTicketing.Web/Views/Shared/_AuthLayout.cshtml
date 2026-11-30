@@ -13,14 +13,10 @@
     @await RenderSectionAsync("Head", required: false)
 </head>
 <body class="av-body--auth">
-<<<<<<< Updated upstream
-    @RenderBody()
-=======
     <a class="av-skip-link" href="#main-content">@T("Đến nội dung chính", "Skip to main content")</a>
     <main id="main-content" tabindex="-1">@RenderBody()</main>
     <partial name="_InstanceBadge" />
     <partial name="_InteractionFeedback" />
->>>>>>> Stashed changes
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

@@ -1,41 +1,31 @@
-<<<<<<< Updated upstream
-using AirlineTicketing.Web.Demo;
-=======
 using AirlineTicketing.BUS;
 using AirlineTicketing.DAL;
 using AirlineTicketing.DTO;
 using AirlineTicketing.Domain;
 using AirlineTicketing.Web.Infrastructure;
->>>>>>> Stashed changes
 using AirlineTicketing.Web.ViewModels;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using static AirlineTicketing.Web.Infrastructure.UiLanguage;
 
 namespace AirlineTicketing.Web.Controllers;
 
-<<<<<<< Updated upstream
-public class LookupController : Controller
-=======
 [AllowAnonymous]
 public sealed class LookupController(DatVeBUS datVeBUS, AppDbContext db) : Controller
->>>>>>> Stashed changes
 {
     [HttpGet("/tra-cuu")]
     public IActionResult Index()
     {
         ViewData["CompactNav"] = true;
-        return View(DemoCatalog.LookupFound());
+        return View(new LookupPageViewModel { Form = new LookupFormModel { Pnr = string.Empty, Email = string.Empty } });
     }
 
     [HttpPost("/tra-cuu")]
     [ValidateAntiForgeryToken]
-    public IActionResult Index(LookupFormModel form)
+    public async Task<IActionResult> Index(LookupFormModel form, CancellationToken cancellationToken)
     {
         ViewData["CompactNav"] = true;
-<<<<<<< Updated upstream
-        return View(DemoCatalog.Lookup(form));
-=======
         if (!ModelState.IsValid)
             return View(new LookupPageViewModel { Form = form, ErrorMessage = T("Mã đặt chỗ và email không hợp lệ.", "The booking reference and email are invalid.") });
         try
@@ -107,6 +97,5 @@ public sealed class LookupController(DatVeBUS datVeBUS, AppDbContext db) : Contr
     {
         var at = value.IndexOf('@');
         return at <= 1 ? $"***{value[at..]}" : $"{value[0]}{new string('*', at - 1)}{value[at..]}";
->>>>>>> Stashed changes
     }
 }

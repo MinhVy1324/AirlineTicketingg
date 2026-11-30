@@ -8,9 +8,6 @@ Xem [hướng dẫn Docker, PostgreSQL và cách clone/chạy project](docs/DOCK
 
 Xem [ERD, ràng buộc dữ liệu và hợp đồng DTO](docs/DATABASE-DESIGN.md).
 
-<<<<<<< Updated upstream
-## Phân tích yêu cầu
-=======
 - **Luồng nghiệp vụ khép kín:** tìm chuyến → chọn ghế → nhập hành khách → giữ chỗ có hạn → thanh toán
   (thẻ mô phỏng hoặc chuyển khoản) → phát hành vé PDF có QR → tra cứu → đổi/hoàn → báo cáo doanh thu.
 - **Ba khu vực tách biệt:** mỗi khu có giao diện, quyền và trang mặc định riêng; có thể chạy 4 instance
@@ -25,7 +22,6 @@ Xem [ERD, ràng buộc dữ liệu và hợp đồng DTO](docs/DATABASE-DESIGN.m
   phóng ghế hết hạn; email vé ghi ra outbox khi chưa cấu hình SMTP.
 - **Kiểm chứng tự động:** build + unit test và test tích hợp PostgreSQL trên CI, kèm `smoke.ps1` kiểm tra
   health, 3 vai trò, CSV báo cáo và phân quyền PDF.
->>>>>>> Stashed changes
 
 Xem [tài liệu phân tích yêu cầu và mô hình hệ thống](docs/PHAN-TICH-YEU-CAU-VA-USE-CASE.md).
 
@@ -42,9 +38,6 @@ $env:AIRLINETICKETING_TEST_CONNECTION = "Host=localhost;Port=5432;Database=airli
 dotnet test AirlineTicketing.sln
 ```
 
-<<<<<<< Updated upstream
-Nếu biến kết nối chưa được đặt, các kiểm thử PostgreSQL sẽ được đánh dấu bỏ qua.
-=======
 Kiểm tra: `http://127.0.0.1:8080/health/database` trả `status: connected`.
 
 | Địa chỉ | Khu vực | Mở `/` sẽ tới |
@@ -116,4 +109,3 @@ compose.yaml                # PostgreSQL + migrate + 4 web instance
 Bản này phục vụ **demo/báo cáo** với thẻ mô phỏng nội bộ và tùy chọn [VNPAY Sandbox](docs/VNPAY-SANDBOX.md),
 email mặc định ghi ra outbox (có thể cấu hình SMTP), mỗi đơn tối đa 9 khách và hỗ trợ khứ hồi. Hạng Thương gia dùng chung sơ đồ ghế theo giá demo; đổi riêng khách/chặng chưa hỗ trợ. Báo cáo theo ngày giao dịch/phát hành vé, phân quyền cố định 03 vai trò; lịch tàu bay chưa tính thời gian quay đầu. Chi tiết và cách trình bày khi bảo vệ:
 [Checklist — Giới hạn đã biết](docs/DEMO-CHECKLIST.md#8-giới-hạn-đã-biết-của-bản-demo).
->>>>>>> Stashed changes

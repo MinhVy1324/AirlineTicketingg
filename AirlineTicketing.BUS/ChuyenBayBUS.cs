@@ -1,10 +1,20 @@
+using AirlineTicketing.DAL.Repositories;
+using AirlineTicketing.Domain;
+using AirlineTicketing.DTO;
+
 namespace AirlineTicketing.BUS;
 
-public sealed class ChuyenBayBUS
+/// <summary>
+/// Nghiệp vụ chuyến bay: tìm chuyến, kiểm tra tồn chỗ, lịch khai thác và các quy tắc
+/// thời gian / máy bay / tuyến trước khi lưu.
+/// </summary>
+public sealed class ChuyenBayBUS(
+    IChuyenBayDAL chuyenBayDAL,
+    ISanBayDAL sanBayDAL,
+    IMayBayDAL mayBayDAL,
+    ITuyenBayDAL tuyenBayDAL,
+    IHangHangKhongDAL hangHangKhongDAL)
 {
-<<<<<<< Updated upstream
-    // Add flight search and management operations here.
-=======
     public static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
     private const int SeatsPerRow = 6;
@@ -555,5 +565,4 @@ public sealed class ChuyenBayBUS
         TryParseTrangThai(value, out var trangThai);
         return trangThai;
     }
->>>>>>> Stashed changes
 }

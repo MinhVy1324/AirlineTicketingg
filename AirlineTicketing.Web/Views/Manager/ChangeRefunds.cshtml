@@ -22,8 +22,6 @@
         }
     </nav>
 
-<<<<<<< Updated upstream
-=======
     @if (!string.IsNullOrWhiteSpace(Model.Message))
     {
         <div class="av-alert av-alert--@Model.MessageTone" role="@(Model.MessageTone == "danger" ? "alert" : "status")">
@@ -34,7 +32,6 @@
         </div>
     }
 
->>>>>>> Stashed changes
     <section class="av-card admin-card">
         <div class="av-card__body admin-card__body">
             <div class="admin-card__head-main">
@@ -65,15 +62,9 @@
                     <span class="av-label">@Model.TypeLabel</span>
                     <span class="av-control">
                         <select name="loai">
-<<<<<<< Updated upstream
-                            <option selected>@Model.TypeValue</option>
-                            <option>Đổi vé</option>
-                            <option>Hoàn vé</option>
-=======
                             <option value="" selected="@(Model.TypeValue == "Tất cả" ? "selected" : null)">@T("Tất cả", "All")</option>
                             <option value="Đổi vé" selected="@(Model.TypeValue == "Đổi vé" ? "selected" : null)">@T("Đổi vé", "Change ticket")</option>
                             <option value="Hoàn vé" selected="@(Model.TypeValue == "Hoàn vé" ? "selected" : null)">@T("Hoàn vé", "Refund")</option>
->>>>>>> Stashed changes
                         </select>
                         @Html.Icon("chevron-down", 17)
                     </span>
@@ -106,14 +97,6 @@
                         <tbody role="rowgroup">
                             @foreach (var row in Model.Rows)
                             {
-<<<<<<< Updated upstream
-                                <tr class="@(row.IsSelected ? "is-selected" : null)">
-                                    <td class="manager-flight-name">@row.Request</td>
-                                    <td>@row.Customer</td>
-                                    <td>@row.Type</td>
-                                    <td>@row.Submitted</td>
-                                    <td class="manager-tone--@row.StatusTone">@row.StatusText</td>
-=======
                                 <tr role="row" class="@(row.IsSelected ? "is-selected" : null)">
                                     <td role="cell">
                                         <div class="av-stack av-gap-6">
@@ -129,7 +112,6 @@
                                         <span class="manager-queue__label" aria-hidden="true">@T("Trạng thái", "Status")</span>
                                         <span class="av-badge av-badge--@row.StatusTone">@row.StatusText</span>
                                     </td>
->>>>>>> Stashed changes
                                 </tr>
                             }
                         </tbody>
@@ -172,8 +154,8 @@
                             }
                         </div>
 
-                        <div class="av-alert av-alert--success">
-                            <span class="av-alert__icon">@Html.Icon("check-circle", 20)</span>
+                        <div class="av-alert av-alert--@Model.EligibleTone">
+                            <span class="av-alert__icon">@Html.Icon(Model.EligibleTone == "success" ? "check-circle" : "alert", 20)</span>
                             <div class="av-alert__body">
                                 <span class="av-alert__title">@Model.EligibleTitle</span>
                                 <span>@Model.EligibleText</span>
@@ -185,29 +167,24 @@
                 </article>
 
                 <article class="av-card admin-card">
-                    <form class="av-card__body admin-card__body manager-decision"
-                          method="post" action="/quan-ly/doi-hoan/tu-choi">
-                        @Html.AntiForgeryToken()
+                    @if (Model.CanDecide)
+                    {
+                        <form class="av-card__body admin-card__body manager-decision"
+                              method="post" action="/quan-ly/doi-hoan/tu-choi">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="yeu-cau-id" value="@ViewData["SelectedRequestId"]" />
 
-                        <h2 class="av-card__title">@Model.DecisionTitle</h2>
+                            <h2 class="av-card__title">@Model.DecisionTitle</h2>
 
-                        <label class="av-field">
-                            <span class="av-label">@Model.ReasonLabel</span>
-                            <span class="av-control av-control--area">
-                                <textarea name="ly-do" rows="2" required>@Model.ReasonValue</textarea>
-                            </span>
-                        </label>
+                            <label class="av-field">
+                                <span class="av-label">@Model.ReasonLabel</span>
+                                <span class="av-control av-control--area">
+                                    <textarea name="ly-do" rows="2" required>@Model.ReasonValue</textarea>
+                                </span>
+                            </label>
 
-                        <p class="av-caption admin-card__note">@Model.DecisionNote</p>
+                            <p class="av-caption admin-card__note">@Model.DecisionNote</p>
 
-<<<<<<< Updated upstream
-                        <div class="admin-detail-actions">
-                            <button type="submit" class="av-btn av-btn--outline admin-text-danger">
-                                @Model.RejectText
-                            </button>
-                            <a class="av-btn av-btn--primary"
-                               href="/quan-ly/doi-hoan?hop-thoai=duyet-hoan">@Model.ApproveText</a>
-=======
                             <div class="admin-detail-actions">
                                 <button type="submit" class="av-btn av-btn--outline admin-text-danger">
                                     @Model.RejectText
@@ -262,9 +239,8 @@
                                     <span class="admin-detail-rows__value">@(string.IsNullOrWhiteSpace(Model.ReasonValue) ? "—" : Model.ReasonValue)</span>
                                 </div>
                             </div>
->>>>>>> Stashed changes
                         </div>
-                    </form>
+                    }
                 </article>
 
                 <div class="av-alert av-alert--info manager-process-note">
@@ -324,6 +300,7 @@
 
         <form class="av-modal__panel" method="post" action="/quan-ly/doi-hoan/duyet">
             @Html.AntiForgeryToken()
+            <input type="hidden" name="yeu-cau-id" value="@ViewData["SelectedRequestId"]" />
 
             <div class="av-modal__head">
                 <div class="admin-modal__head-main">

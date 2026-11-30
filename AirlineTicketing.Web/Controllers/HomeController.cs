@@ -1,17 +1,15 @@
 using AirlineTicketing.Web.Infrastructure;
 using System.Diagnostics;
-using AirlineTicketing.Web.Demo;
+using AirlineTicketing.BUS;
+using AirlineTicketing.DAL;
+using AirlineTicketing.Domain;
 using AirlineTicketing.Web.ViewModels;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace AirlineTicketing.Web.Controllers;
 
-<<<<<<< Updated upstream
-public class HomeController : Controller
-{
-    [HttpGet("/")]
-    public IActionResult Index() => View(DemoCatalog.Home());
-=======
 [AllowAnonymous]
 public class HomeController(IConfiguration configuration, AppDbContext db, CauHinhHeThongBUS policies) : Controller
 {
@@ -94,7 +92,6 @@ public class HomeController(IConfiguration configuration, AppDbContext db, CauHi
             Destinations = cards
         });
     }
->>>>>>> Stashed changes
 
     [HttpGet("/gioi-thieu")]
     public IActionResult About() => View();

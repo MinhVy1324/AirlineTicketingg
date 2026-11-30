@@ -1,10 +1,19 @@
+using System.Data;
+using System.Text.Json;
+using AirlineTicketing.DAL;
+using AirlineTicketing.Domain;
+using AirlineTicketing.DTO;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
 namespace AirlineTicketing.BUS;
 
-public sealed class DatVeBUS
+public sealed class DatVeBUS(
+    AppDbContext dbContext,
+    TimeProvider timeProvider,
+    DatVeOptions options,
+    CauHinhHeThongBUS? cauHinhHeThong = null)
 {
-<<<<<<< Updated upstream
-    // Add booking creation and cancellation rules here.
-=======
     public async Task<DatVeDTO> TaoDatVeAsync(TaoDatVeDTO request, string? nguoiThucHien = null,
         CancellationToken cancellationToken = default)
     {
@@ -273,5 +282,4 @@ public sealed class DatVeBUS
             SqlState: PostgresErrorCodes.UniqueViolation,
             ConstraintName: "IX_Ves_ChuyenBayId_SoGhe"
         };
->>>>>>> Stashed changes
 }

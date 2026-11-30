@@ -1,11 +1,11 @@
-using AirlineTicketing.Web.Demo;
+using AirlineTicketing.BUS;
+using AirlineTicketing.DAL;
+using AirlineTicketing.Domain;
+using AirlineTicketing.DTO;
+using AirlineTicketing.Web.Infrastructure;
+using AirlineTicketing.Web.ViewModels;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-<<<<<<< Updated upstream
-
-namespace AirlineTicketing.Web.Controllers;
-
-public class FlightsController : Controller
-=======
 using Microsoft.EntityFrameworkCore;
 using static AirlineTicketing.Web.Infrastructure.UiLanguage;
 
@@ -13,12 +13,11 @@ namespace AirlineTicketing.Web.Controllers;
 
 [AllowAnonymous]
 public class FlightsController(AppDbContext dbContext, CauHinhHeThongBUS policies) : Controller
->>>>>>> Stashed changes
 {
+    private const string DefaultFrom = "TP. Hồ Chí Minh (SGN)";
+    private const string DefaultTo = "Hà Nội (HAN)";
+
     [HttpGet("/chuyen-bay")]
-<<<<<<< Updated upstream
-    public IActionResult Index() => View(DemoCatalog.Flights());
-=======
     public async Task<IActionResult> Index(string? from, string? to, string? depart, string? passengers,
         string? cabin, string? trip, string? sort, [FromQuery] string[]? airlines, [FromQuery] string[]? times,
         string? minPrice, string? maxPrice, string? adults, string? children, string? infants,
@@ -144,16 +143,12 @@ public class FlightsController(AppDbContext dbContext, CauHinhHeThongBUS policie
                 BookingUiText.Text(error.Message), filters, sortKey));
         }
     }
->>>>>>> Stashed changes
 
     private static int ParsePartyCount(string? value, int fallback) =>
         string.IsNullOrWhiteSpace(value) ? fallback : int.TryParse(value, out var count) && count >= 0 && count <= 9
             ? count : throw new ArgumentException(T("Số hành khách phải là số nguyên từ 0 đến 9.",
                 "Enter a whole number between 0 and 9 for the passenger count."));
     [HttpGet("/chuyen-bay/khong-co-chuyen")]
-<<<<<<< Updated upstream
-    public IActionResult NoResults() => View("Index", DemoCatalog.EmptyFlights());
-=======
     public IActionResult NoResults() => View("Index", EmptyModel(
         new FlightSearchCriteria { PriceRangeText = "1.500.000 ₫ – 1.800.000 ₫" },
         T("Không có chuyến phù hợp bộ lọc", "No flights match your filters"),
@@ -288,5 +283,4 @@ public class FlightsController(AppDbContext dbContext, CauHinhHeThongBUS policie
         DayOfWeek.Saturday => "T7",
         _ => "CN"
     };
->>>>>>> Stashed changes
 }
