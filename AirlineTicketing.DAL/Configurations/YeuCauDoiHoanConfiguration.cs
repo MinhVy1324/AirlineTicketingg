@@ -16,6 +16,7 @@ public sealed class YeuCauDoiHoanConfiguration : IEntityTypeConfiguration<YeuCau
         builder.Property(x => x.LoaiYeuCau).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.TrangThai).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.PhiDoi).HasPrecision(12, 2);
+        builder.Property(x => x.GiaVeMoi).HasPrecision(12, 2);
         builder.Property(x => x.PhiHoan).HasPrecision(12, 2);
         builder.Property(x => x.PhiDichVuKhongHoan).HasPrecision(12, 2);
         builder.Property(x => x.PhiHanhLyKhongHoan).HasPrecision(12, 2);

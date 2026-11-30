@@ -21,25 +21,27 @@ public static class FlightMapping
     public static AirportInfo ToAirport(string code, string city, string name) => new(code, city, name);
 
     public static FlightOffer ToOffer(ChuyenBayDTO dto, string fareName = "Phổ thông Tiêu chuẩn",
-        decimal? changeFee = null, decimal? refundFee = null) => new(
+        decimal? changeFee = null, decimal? refundFee = null,
+        ChinhSachDatVe? policy = null, FareClass? cabin = null) => new(
         Id: dto.Id.ToString(CultureInfo.InvariantCulture),
-        AirlineName: AirlineNameFor(dto.SoHieu),
+        AirlineName: string.IsNullOrWhiteSpace(dto.TenHangHangKhong) ? AirlineNameFor(dto.SoHieu) : dto.TenHangHangKhong,
         FlightNumber: dto.SoHieu,
         Aircraft: dto.TenMayBay,
-        FareName: fareName,
+        FareName: cabin?.Name ?? fareName,
         From: ToAirport(dto.MaSanBayDi, dto.ThanhPhoDi, dto.TenSanBayDi),
         To: ToAirport(dto.MaSanBayDen, dto.ThanhPhoDen, dto.TenSanBayDen),
         Departure: ToVietnamTime(dto.GioKhoiHanh),
         Arrival: ToVietnamTime(dto.GioHaCanh),
-        PricePerPassenger: dto.GiaCoBan,
+        PricePerPassenger: JourneyRules.AdultTotal(dto.GiaCoBan, policy ?? new ChinhSachDatVe(), cabin ?? JourneyRules.Economy),
         Stops: "Bay thẳng",
         CabinBaggage: CabinBaggage,
         CheckedBaggage: CheckedBaggage,
         ChangeFee: changeFee ?? ChangeFee,
         RefundFee: refundFee ?? RefundFee);
 
-    public static FlightCardModel ToCard(ChuyenBayDTO dto, bool highlighted = false) =>
-        new(ToOffer(dto), Expanded: highlighted, Highlighted: highlighted);
+    public static FlightCardModel ToCard(ChuyenBayDTO dto, bool highlighted = false, ChinhSachDatVe? policy = null, FareClass? cabin = null) =>
+        new(ToOffer(dto, changeFee: policy?.ChangeFee, refundFee: policy?.RefundFee, policy: policy, cabin: cabin),
+            Expanded: highlighted, Highlighted: highlighted);
 
     public static string AirlineNameFor(string flightNumber)
     {

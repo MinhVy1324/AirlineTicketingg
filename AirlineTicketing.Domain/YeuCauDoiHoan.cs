@@ -16,6 +16,8 @@ public class YeuCauDoiHoan
     public decimal SoTienHoan { get; set; }
     public string? PhuongThucHoan { get; set; }
     public int? ChuyenBayMoiId { get; set; }
+    public int? ChuyenBayGocId { get; set; }
+    public decimal? GiaVeMoi { get; set; }
     public DateTimeOffset NgayTao { get; set; }
     public DateTimeOffset? NgayXuLy { get; set; }
     public int? NguoiXuLyId { get; set; }

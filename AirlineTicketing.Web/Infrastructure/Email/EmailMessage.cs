@@ -5,6 +5,7 @@ public sealed record EmailAttachment(string FileName, string ContentType, byte[]
 /// <summary>Một email giao dịch (vé điện tử, thông báo) cần gửi cho khách.</summary>
 public sealed record EmailMessage
 {
+    public Guid? DeliveryId { get; init; }
     public required string To { get; init; }
     public string? ToName { get; init; }
     public required string Subject { get; init; }

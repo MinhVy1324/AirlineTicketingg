@@ -57,6 +57,7 @@ Compose tự truyền `ConnectionStrings__DefaultConnection` vào container (gh�
 ## Vé điện tử, email và cấu hình hệ thống
 
 - **Gửi email:** mặc định `Email:Enabled=false` nên hệ thống ghi email `.eml` (kèm PDF vé) vào `App_Data/outbox` trong container thay vì gửi thật. Xem hộp thư demo bằng `docker compose cp web:/app/App_Data/outbox/. ./outbox/`. Muốn gửi SMTP thật, đặt `Email__Enabled=true`, `Email__Host`, `Email__Port`, `Email__UserName`, `Email__Password` (hoặc section `Email` trong `appsettings.Development.json` local — không commit mật khẩu).
+- **Liên kết tài khoản:** email đăng ký và đặt lại mật khẩu dùng cùng hộp thư. Mở thư mới tương ứng trong outbox để lấy liên kết và hoàn tất trong 30 phút. Nếu web chạy ở địa chỉ khác `http://127.0.0.1:8080`, đặt `Auth__PublicBaseUrl` thành địa chỉ khách mở được.
 - **Tải vé:** khách vừa đặt vé có thể tải ngay tại `/ve/{PNR}/pdf`; chủ vé đã đăng nhập xem trong **Vé của tôi**; Admin/Manager tải được mọi vé đã xác nhận. Nút "Gửi lại email" giới hạn 3 lần/5 phút mỗi IP (`Auth:ResendPermitLimit`, `Auth:ResendWindowSeconds`).
 - **Thời hạn giữ chỗ:** job nền quét mỗi `Booking:ExpirySweepSeconds` giây (mặc định 60, kẹp 15–3600) và giải phóng các đặt chỗ quá `booking.hold_minutes`.
 - **Cấu hình nghiệp vụ:** phí dịch vụ, thuế, phí đổi/hoàn, hotline và email hỗ trợ đọc từ bảng `CauHinhHeThongs`; Admin sửa tại **Admin → Cấu hình**. Giá trị mặc định trùng seed trong `ChinhSachDatVe`.

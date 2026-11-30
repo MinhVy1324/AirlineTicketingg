@@ -4,6 +4,7 @@ using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.DTO;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace AirlineTicketing.BUS;
 
@@ -69,7 +70,7 @@ public sealed class VeBUS(AppDbContext dbContext, TimeProvider timeProvider, Dat
         if (!options.HeSoHangVe.TryGetValue(request.HangVeMoi.Trim(), out var multiplier))
             throw new NgoaiLeNghiepVu("HANG_VE_KHONG_HOP_LE", "Hạng vé mới không được mở bán.");
         var active = await dbContext.Ves.CountAsync(x => x.ChuyenBayId == newFlight.Id && x.Id != ticket.Id &&
-            (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh), cancellationToken);
+            x.SoGhe != "" && (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh), cancellationToken);
         if (active >= newFlight.MayBay.SoGhe)
             throw new NgoaiLeNghiepVu("CHUYEN_BAY_HET_CHO", "Chuyến bay mới đã hết chỗ.");
 
@@ -79,7 +80,8 @@ public sealed class VeBUS(AppDbContext dbContext, TimeProvider timeProvider, Dat
         ticket.SoGhe = request.SoGheMoi.Trim().ToUpperInvariant();
         ticket.HangVe = request.HangVeMoi.Trim();
         ticket.GiaVe = decimal.Round(newFlight.GiaCoBan * multiplier, 2, MidpointRounding.AwayFromZero);
-        ticket.DatVe.TongTien = ticket.DatVe.Ves.Sum(x => x.GiaVe);
+        // Chỉ thay phần giá vé; giữ nguyên thuế, phí và dịch vụ đã mua của đơn.
+        ticket.DatVe.TongTien += ticket.GiaVe - old.GiaVe;
         ticket.DatVe.LichSus.Add(new LichSuDatVe
         {
             DatVe = ticket.DatVe, Ve = ticket, HanhDong = "DoiVe",
@@ -98,8 +100,11 @@ public sealed class VeBUS(AppDbContext dbContext, TimeProvider timeProvider, Dat
             await transaction.CommitAsync(cancellationToken);
             return DatVeMapper.ToDto(ticket);
         }
-        catch (DbUpdateException exception) when (
-            DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_SoGhe"))
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_Ves_ChuyenBayId_SoGhe"
+        })
         {
             await transaction.RollbackAsync(cancellationToken);
             throw new GheKhongConException(request.SoGheMoi);
@@ -118,7 +123,7 @@ public sealed class VeBUS(AppDbContext dbContext, TimeProvider timeProvider, Dat
     {
         if (ticket.TrangThai != TrangThaiVe.DaPhatHanh || ticket.DatVe.TrangThai != TrangThaiDatVe.DaXacNhan)
             throw new NgoaiLeNghiepVu("VE_KHONG_THE_THAY_DOI", "Chỉ vé đã phát hành mới có thể đổi hoặc hủy.");
-        if (ticket.ChuyenBay.GioKhoiHanh <= timeProvider.GetUtcNow())
-            throw new NgoaiLeNghiepVu("DA_QUA_GIO_BAY", "Không thể đổi hoặc hủy sau giờ khởi hành.");
+        if (ticket.ChuyenBay.GioKhoiHanh <= timeProvider.GetUtcNow().AddHours(TicketRules.ChangeCutoffHours))
+            throw new NgoaiLeNghiepVu("QUA_HAN_DOI_HUY", "Chỉ được đổi hoặc hủy trước giờ khởi hành ít nhất 3 tiếng.");
     }
 }

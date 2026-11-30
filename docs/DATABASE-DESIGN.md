@@ -14,8 +14,13 @@ erDiagram
     DATVE ||--|{ VE : contains
     HANHKHACH ||--o{ VE : travels
     CHUYENBAY ||--o{ VE : sells
+    KHACHHANG o|--o| TAIKHOAN : account
     DATVE ||--o{ THANHTOAN : payment_attempts
     THANHTOAN ||--o{ HOANTIEN : refund_attempts
+    KHACHHANG o|--o{ TAIKHOAN : linked_identity
+    TAIKHOAN o|--o{ NHATKYHOATDONG : records
+    THANHTOAN ||--o{ CHUNGTUDOISOAT : reconciles
+    HOANTIEN o|--o{ CHUNGTUDOISOAT : refund_evidence
 
     SANBAY {
         int Id PK
@@ -56,6 +61,19 @@ erDiagram
         string Email
         string SoDienThoai
         timestamptz NgayTao
+    }
+    TAIKHOAN {
+        int Id PK
+        string TenDangNhap UK
+        string MatKhauHash
+        string HoTen
+        string Email UK
+        string SoDienThoai
+        string VaiTro
+        string TrangThai
+        timestamptz NgayTao
+        timestamptz LanDangNhapCuoi
+        int KhachHangId FK
     }
     DATVE {
         int Id PK
@@ -108,19 +126,45 @@ erDiagram
         timestamptz NgayTao
         timestamptz NgayHoanTat
     }
+    TAIKHOAN {
+        int Id PK
+        int KhachHangId FK
+        string Email UK
+        string TenDangNhap UK
+        string MatKhauHash
+        string VaiTro
+        string TrangThai
+    }
+    NHATKYHOATDONG {
+        int Id PK
+        int TaiKhoanId FK
+        string MaNhatKy UK
+        string HanhDong
+        timestamptz ThoiGian
+    }
+    CHUNGTUDOISOAT {
+        int Id PK
+        int ThanhToanId FK
+        int HoanTienId FK
+        string NhaCungCap
+        string MaChungTu
+        numeric SoTien
+        timestamptz ThoiDiem
+    }
 ```
 
 ## Vì sao tách các bảng
 
 - `TuyenBay` là cặp sân bay đi/đến dùng lại được; `ChuyenBay` là một lịch bay cụ thể có máy bay, giờ và giá. Cặp sân bay của tuyến là duy nhất và sân bay đi phải khác sân bay đến.
 - `KhachHang` là người liên hệ/đặt vé. `HanhKhach` là người thực sự bay; một người đặt có thể mua nhiều vé cho nhiều hành khách. Vé giữ FK đến hành khách, chuyến bay và đặt vé.
+- `TaiKhoan` dùng đăng nhập và phân quyền `Admin`, `NhanVien`, `KhachHang`; hồ sơ khách hàng liên kết tùy chọn. Mật khẩu chỉ lưu PBKDF2 hash, không lưu bản rõ.
 - `ThanhToan` tách khỏi `DatVe` để giữ nhiều lần thử thanh toán. `HoanTien` ghi từng lần hoàn riêng, giữ nguyên thanh toán gốc và cho phép hoàn nhiều phần.
 - Trạng thái được lưu dưới dạng chuỗi enum để dễ đọc trong PostgreSQL và DTO. Mã tiền tệ dùng ISO 4217 dạng 3 ký tự; giá tiền dùng `numeric(12,2)`, không dùng `float`.
 - Thời điểm dùng `DateTimeOffset`/`timestamptz`; dữ liệu gửi vào tầng lưu trữ cần chuẩn hóa UTC. Ngày sinh dùng `date` vì không phải thời điểm.
 
 ## Ràng buộc và chỉ mục
 
-- Mã sân bay, mã máy bay, mã đặt vé, mã vé và mã giao dịch ngoài là duy nhất; các FK dùng `Restrict` để không xóa lịch sử đặt vé/thanh toán khi xóa dữ liệu danh mục.
+- Mã sân bay, mã máy bay, tên đăng nhập, email, mã đặt vé, mã vé và mã giao dịch ngoài là duy nhất; các FK dùng `Restrict` để không xóa lịch sử đặt vé/thanh toán khi xóa dữ liệu danh mục.
 - Có CHECK cho số ghế máy bay dương, giá không âm, giờ hạ cánh sau giờ khởi hành, và tuyến không nối cùng một sân bay.
 - Chỉ mục tuyến + giờ khởi hành hỗ trợ tra cứu chuyến bay; chỉ mục máy bay + giờ hỗ trợ lịch khai thác; khách hàng + ngày đặt và đặt vé + trạng thái hỗ trợ tra cứu/quản trị.
 - Unique index có điều kiện trên `(ChuyenBayId, SoGhe)` chặn giữ/phát hành cùng ghế đồng thời nhưng cho phép bán lại ghế sau khi vé cũ bị hủy/hoàn. Một hành khách cũng không thể có hai vé đang hiệu lực cho cùng chuyến bay.
@@ -136,11 +180,16 @@ erDiagram
 | `TaoDatVeDTO` / `DatVeDTO` | Tạo và xem đặt vé; mỗi vé có chuyến, ghế, hạng và hành khách |
 | `HuyVeDTO` / `DoiVeDTO` | Gửi yêu cầu hủy hoặc đổi vé; BUS phải kiểm tra chính sách, chênh lệch giá và quyền sở hữu |
 | `KhachHangDTO`, `HanhKhachDTO`, `VeDTO` | Hợp đồng riêng cho người liên hệ, người bay và vé |
+| `DangKyDTO`, `DangNhapDTO`, `TaiKhoanDTO` | Đăng ký, đăng nhập, hồ sơ và quản lý tài khoản theo vai trò |
 | `TaoThanhToanDTO` / `ThanhToanDTO` / `HoanTienDTO` | Gửi yêu cầu thanh toán, xem giao dịch và lịch sử hoàn tiền |
-| `ThongKeDoanhThuDTO` / `DoanhThuTheoNgayDTO` | Trả báo cáo tiền đã thu, tiền đã hoàn và doanh thu thuần |
+| `BaoCaoDoanhThuDTO` / `DoanhThuTheoChuyen` | Trả tổng đã thu, đã hoàn, thu ròng và dòng chi tiết theo chuyến |
 
 DTO đầu vào có validation annotations cơ bản. BUS/API vẫn phải kiểm tra quyền, trạng thái nghiệp vụ, ghế còn, giới hạn trang và tổng tiền; không tin tổng tiền do client gửi. Server tính tổng từ giá chuyến bay và lưu snapshot trên từng vé/đặt vé.
 
 ## Docker và migration
 
-`compose.yaml` giữ PostgreSQL trong named volume `postgres_data`, chờ health check đăng nhập được bằng chính user/database/mật khẩu trong `.env`, rồi mới khởi động web. `Database__ApplyMigrationsOnStartup=true` chạy EF migrations khi web khởi động. Doanh thu thuần tổng hợp theo cùng đơn vị tiền tệ: giao dịch thanh toán thành công trừ giao dịch hoàn tiền thành công trong kỳ. Mọi thay đổi model sau migration đầu cần tạo migration mới và commit cùng code; không xóa volume để cập nhật schema.
+`compose.yaml` giữ PostgreSQL trong volume `postgres_data`. Khi cơ sở dữ liệu đạt health check, dịch vụ `migrate` áp dụng các migration và seed dữ liệu demo theo cấu hình. Web khởi động sau khi dịch vụ `migrate` hoàn tất.
+
+### Số liệu doanh thu
+
+`ThongKeBUS` chỉ tổng hợp giao dịch VND thành công. Kỳ báo cáo được tính theo ngày thu hoặc hoàn (UTC+7). Với khoản thu thành công cũ thiếu thời điểm hoàn tất, hệ thống lấy ngày tạo. Báo cáo theo chuyến phân bổ tiền theo giá và phí của các vé đang gắn với đặt chỗ. Nếu hành trình được đổi sau khi thu tiền, báo cáo theo chuyến phản ánh hành trình hiện tại của đặt chỗ.

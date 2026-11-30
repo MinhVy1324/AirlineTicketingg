@@ -1,20 +1,12 @@
 # AirlineTicketing
 
-[![CI](https://github.com/MinhVy1324/AirlineTicketingg/actions/workflows/ci.yml/badge.svg)](https://github.com/MinhVy1324/AirlineTicketingg/actions/workflows/ci.yml)
-[![.NET](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)](https://www.postgresql.org/)
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)](compose.yaml)
+## Chạy môi trường phát triển bằng Docker
 
-Hệ thống bán vé máy bay xây dựng bằng **ASP.NET Core MVC + PostgreSQL**, chia ba khu vực **khách hàng —
-nhân viên vận hành (manager) — quản trị viên (admin)**. Dự án chạy trọn gói bằng Docker Compose, có dữ liệu
-seed, migration, test tích hợp, CI và kịch bản demo/báo cáo.
+Xem [hướng dẫn Docker, PostgreSQL và cách clone/chạy project](docs/DOCKER-SETUP.md).
 
-<p align="center">
-  <img src="docs/screenshots/home.png" alt="Trang chủ tìm chuyến" width="48%" />
-  <img src="docs/screenshots/flights.png" alt="Danh sách chuyến bay" width="48%" />
-</p>
+## Thiết kế dữ liệu và DTO
 
-## Điểm chính
+Xem [ERD, ràng buộc dữ liệu và hợp đồng DTO](docs/DATABASE-DESIGN.md).
 
 - **Luồng nghiệp vụ khép kín:** tìm chuyến → chọn ghế → nhập hành khách → giữ chỗ có hạn → thanh toán
   (thẻ mô phỏng hoặc chuyển khoản) → phát hành vé PDF có QR → tra cứu → đổi/hoàn → báo cáo doanh thu.
@@ -22,66 +14,28 @@ seed, migration, test tích hợp, CI và kịch bản demo/báo cáo.
   (tất cả, admin, manager, khách hàng) trên cùng một image.
 - **Dữ liệu thật:** PostgreSQL + EF Core migrations; hơn 4.000 chuyến, 12 sân bay, 28 tuyến, booking ở
   nhiều trạng thái, thanh toán và yêu cầu đổi/hoàn.
+- **Bộ lọc tìm chuyến:** chọn nhiều hãng, khung giờ UTC+7 và tổng giá đã gồm thuế/phí; lịch giá theo ngày
+  và số chuyến cập nhật theo bộ lọc, giữ lựa chọn khi đổi ngày hoặc sắp xếp.
 - **An toàn cơ bản:** cookie auth theo vai trò, ownership check khi xem/tải vé, chống CSRF, rate limit đăng
   nhập và gửi lại email, không lưu số thẻ, không tự xác nhận chuyển khoản.
 - **Vận hành demo:** Data Protection key ring nằm trong volume nên rebuild không mất phiên; job nền giải
   phóng ghế hết hạn; email vé ghi ra outbox khi chưa cấu hình SMTP.
-- **Kiểm chứng tự động:** build + 48 test (40 unit, 8 tích hợp PostgreSQL) trên CI, kèm `smoke.ps1` kiểm tra
+- **Kiểm chứng tự động:** build + unit test và test tích hợp PostgreSQL trên CI, kèm `smoke.ps1` kiểm tra
   health, 3 vai trò, CSV báo cáo và phân quyền PDF.
 
-## Kiến trúc
+Xem [tài liệu phân tích yêu cầu và mô hình hệ thống](docs/PHAN-TICH-YEU-CAU-VA-USE-CASE.md).
 
-```mermaid
-flowchart LR
-    B[Trình duyệt] --> W[AirlineTicketing.Web<br/>ASP.NET Core MVC]
-    W --> BUS[AirlineTicketing.BUS<br/>nghiệp vụ]
-    BUS --> DAL[AirlineTicketing.DAL<br/>EF Core]
-    DAL --> DB[(PostgreSQL 16)]
-    W --> JOB[Background job<br/>ghế hết hạn]
-    JOB --> DB
-    W --> OUT[App_Data/outbox<br/>vé PDF + email]
-    W --> KEYS[Volume dataprotection<br/>cookie key ring]
-```
+## Tài khoản và nghiệp vụ tài chính
 
-| Tầng | Vai trò |
-| --- | --- |
-| `AirlineTicketing.Web` | MVC controllers, Razor views, middleware, xác thực, job nền |
-| `AirlineTicketing.BUS` | Quy tắc nghiệp vụ: tìm chuyến, giữ chỗ, thanh toán, đổi/hoàn, báo cáo |
-| `AirlineTicketing.DAL` | `AppDbContext`, cấu hình entity, migrations |
-| `AirlineTicketing.Domain` / `DTO` | Entity và hợp đồng dữ liệu giữa các tầng |
-| `AirlineTicketing.Tests` | Unit test + integration test qua `WebApplicationFactory` |
+Hệ thống có đăng ký/đăng nhập, phân quyền Admin/Nhân viên/Khách hàng, quản lý tài khoản, giao dịch thanh toán giả lập trong môi trường Development, hoàn tiền nội bộ và báo cáo doanh thu thuần. Cấu hình mật khẩu seed quản trị theo [hướng dẫn Docker](docs/DOCKER-SETUP.md); không có tài khoản quản trị hoặc mật khẩu mẫu cố định trong mã nguồn.
 
-## Chức năng theo vai trò
+## Chạy kiểm thử tích hợp PostgreSQL
 
-| Vai trò | Màn hình | Chức năng |
-| --- | --- | --- |
-| Khách vãng lai | `/`, `/chuyen-bay`, `/tra-cuu` | Tìm/lọc/sắp xếp chuyến, xem sơ đồ ghế, đặt vé, thanh toán, tra cứu PNR + email |
-| Khách hàng | `/ve-cua-toi` | Danh sách vé, tải PDF, gửi lại email, yêu cầu đổi/hoàn, theo dõi yêu cầu |
-| Manager | `/quan-ly` | Dashboard vận hành, lịch bay, đặt chỗ, xác nhận chuyển khoản, duyệt đổi/hoàn, báo cáo + CSV |
-| Admin | `/admin` | Dashboard hệ thống, tài khoản, ma trận quyền, danh mục, cấu hình nghiệp vụ, nhật ký |
-
-## Tài khoản demo
-
-Mật khẩu chung: `123456`
-
-| Vai trò | Tên đăng nhập | Trang mặc định |
-| --- | --- | --- |
-| Admin | `admin` | `/admin` |
-| Manager | `manager` | `/quan-ly` |
-| Khách hàng | `minhanh` | `/ve-cua-toi` |
-| Tài khoản bị khoá (minh hoạ) | `nam.user` | — |
-
-> Đây là tài khoản seed cho môi trường phát triển/demo, **không dùng cho production**.
-
-## Chạy nhanh bằng Docker
-
-Yêu cầu: Docker Desktop (hoặc Docker Engine + Compose v2), Git.
+Các kiểm thử tích hợp dùng PostgreSQL thật và tự tạo/xóa schema riêng theo từng test. Hãy đặt `AIRLINETICKETING_TEST_CONNECTION` trỏ tới một database kiểm thử mà tài khoản có quyền tạo schema, rồi chạy:
 
 ```powershell
-git clone https://github.com/MinhVy1324/AirlineTicketingg.git
-cd AirlineTicketingg
-Copy-Item .env.example .env      # đổi POSTGRES_PASSWORD
-docker compose up --build -d
+$env:AIRLINETICKETING_TEST_CONNECTION = "Host=localhost;Port=5432;Database=airline_ticketing_test;Username=airline_app;Password=<mật-khẩu>"
+dotnet test AirlineTicketing.sln
 ```
 
 Kiểm tra: `http://127.0.0.1:8080/health/database` trả `status: connected`.
@@ -111,11 +65,11 @@ pwsh ./scripts/reset-demo.ps1      # reset dữ liệu demo (có xác nhận)
 ## Kiểm thử và CI
 
 ```bash
-# Có PostgreSQL test DB: chạy cả 48 test
+# Có PostgreSQL test DB: chạy cả unit test và test tích hợp
 AIRLINE_TEST_CONNECTION="Host=localhost;Port=5432;Database=airline_ticketing_test;Username=airline_app;Password=..." \
   dotnet test AirlineTicketing.Tests/AirlineTicketing.Tests.csproj
 
-# Không có biến môi trường: 40 test chạy, 8 test tích hợp tự bỏ qua
+# Không có biến môi trường: chạy unit test, test tích hợp tự bỏ qua
 dotnet test AirlineTicketing.Tests/AirlineTicketing.Tests.csproj
 ```
 
@@ -142,6 +96,7 @@ compose.yaml                # PostgreSQL + migrate + 4 web instance
 | --- | --- |
 | [Kịch bản demo 15 phút](docs/DEMO-SCRIPT.md) | Thao tác, kết quả mong đợi, lời thoại, phương án dự phòng |
 | [Checklist nghiệm thu](docs/DEMO-CHECKLIST.md) | Map FR/UC → màn hình, checklist theo vai trò, giới hạn demo |
+| [Lộ trình nâng cấp](docs/UPGRADE-ROADMAP.md) | Các bước cải tiến, hành vi đã sửa và phần còn lại |
 | [Cài đặt](docs/INSTALL.md) | Chọn cách chạy, tài khoản demo, biến môi trường |
 | [Docker & vận hành](docs/DOCKER-SETUP.md) | Compose, volume, health, xử lý sự cố |
 | [Thiết kế cơ sở dữ liệu](docs/DATABASE-DESIGN.md) | ERD, ràng buộc, DTO |
@@ -151,7 +106,6 @@ compose.yaml                # PostgreSQL + migrate + 4 web instance
 
 ## Giới hạn của bản demo
 
-Bản này đạt mức **demo/báo cáo**, không phải production: thanh toán được mô phỏng (không có cổng thật),
-email ghi ra outbox thay vì SMS, mỗi đơn phục vụ 01 hành khách, báo cáo theo ngày phát hành vé, phân quyền
-cố định 03 vai trò và chưa chặn trùng lịch tàu bay. Chi tiết và cách trình bày khi bảo vệ:
+Bản này phục vụ **demo/báo cáo** với thẻ mô phỏng nội bộ và tùy chọn [VNPAY Sandbox](docs/VNPAY-SANDBOX.md),
+email mặc định ghi ra outbox (có thể cấu hình SMTP), mỗi đơn tối đa 9 khách và hỗ trợ khứ hồi. Hạng Thương gia dùng chung sơ đồ ghế theo giá demo; đổi riêng khách/chặng chưa hỗ trợ. Báo cáo theo ngày giao dịch/phát hành vé, phân quyền cố định 03 vai trò; lịch tàu bay chưa tính thời gian quay đầu. Chi tiết và cách trình bày khi bảo vệ:
 [Checklist — Giới hạn đã biết](docs/DEMO-CHECKLIST.md#8-giới-hạn-đã-biết-của-bản-demo).

@@ -3,7 +3,7 @@
     var crumb = AdminNav.LabelFor(activeNav);
 }
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="@UiLanguage.Code">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,30 +14,32 @@
     <link rel="stylesheet" href="~/css/base.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/components.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/admin.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/interface.css" asp-append-version="true" />
     @await RenderSectionAsync("Head", required: false)
 </head>
 <body class="admin-body">
+    <a class="av-skip-link" href="#main-content">@T("Đến nội dung chính", "Skip to main content")</a>
     <input type="checkbox" id="admin-nav-toggle" class="admin-nav-toggle" aria-hidden="true" tabindex="-1" />
 
     <div class="admin-shell">
         <label for="admin-nav-toggle" class="admin-scrim" aria-hidden="true"></label>
 
-        <aside class="admin-side" aria-label="Quản trị hệ thống">
+        <aside id="staff-navigation" class="admin-side" aria-label="@T("Quản trị hệ thống", "System administration")">
             <div class="admin-side__top">
                 <a class="admin-brand" href="/admin">
                     <span class="admin-brand__mark">@Html.Icon("plane", 20)</span>
                     <span class="admin-brand__text">
                         <strong>AeroViet</strong>
-                        <span>Quản trị hệ thống</span>
+                        <span>@T("Quản trị hệ thống", "System administration")</span>
                     </span>
                 </a>
 
-                <label for="admin-nav-toggle" class="admin-side__close" aria-label="Đóng điều hướng">
+                <button type="button" class="admin-side__close" data-staff-nav-close aria-label="@T("Đóng điều hướng", "Close navigation")">
                     @Html.Icon("x", 18)
-                </label>
+                </button>
             </div>
 
-            <nav class="admin-nav" aria-label="Mục quản trị">
+            <nav class="admin-nav" aria-label="@T("Mục quản trị", "Administration sections")">
                 @foreach (var item in AdminNav.Items)
                 {
                     var isActive = activeNav == item.Key;
@@ -45,32 +47,24 @@
                        href="@item.Href"
                        aria-current="@(isActive ? "page" : null)">
                         <span class="admin-nav__icon">@Html.Icon(item.Icon, 18)</span>
-                        <span>@item.Label</span>
+                        <span>@item.DisplayLabel</span>
                     </a>
                 }
-                <a class="admin-nav__item" href="/quan-ly">
-                    <span class="admin-nav__icon">@Html.Icon("plane", 18)</span>
-                    <span>Khu vực Vận hành</span>
-                </a>
-                <a class="admin-nav__item" href="/">
-                    <span class="admin-nav__icon">@Html.Icon("globe", 18)</span>
-                    <span>Trang khách hàng</span>
-                </a>
             </nav>
 
             <p class="admin-side__foot">
-                Phiên bản 1.0 · Dữ liệu theo hệ thống.<br />
-                Quyền truy cập theo vai trò được cấp.
+                @T("Phiên bản 1.0 · Dữ liệu theo hệ thống.", "Version 1.0 · Live system data.")<br />
+                @T("Quyền truy cập theo vai trò được cấp.", "Access is based on the assigned role.")
             </p>
         </aside>
 
         <div class="admin-main">
             <header class="admin-topbar">
-                <label for="admin-nav-toggle" class="admin-topbar__menu" aria-label="Mở điều hướng">
+                <button type="button" class="admin-topbar__menu" data-staff-nav-open aria-label="@T("Mở điều hướng", "Open navigation")" aria-expanded="false" aria-controls="staff-navigation">
                     @Html.Icon("menu", 20)
-                </label>
+                </button>
 
-                <nav class="admin-crumb" aria-label="Đường dẫn">
+                <nav class="admin-crumb" aria-label="@T("Đường dẫn", "Breadcrumb")">
                     <a href="/admin">Admin</a>
                     <span class="admin-crumb__sep" aria-hidden="true">/</span>
                     <span class="admin-crumb__current">@crumb</span>
@@ -80,31 +74,32 @@
 
                 <p class="admin-topbar__note">
                     @Html.Icon("clock", 16)
-                    <span>Giờ hệ thống (UTC+7)</span>
+                    <span>@T("Giờ hệ thống (UTC+7)", "System time (UTC+7)")</span>
                 </p>
 
                 <span class="admin-pill admin-pill--ok">
                     <span class="admin-dot" aria-hidden="true"></span>
-                    Hoạt động
+                    @T("Hoạt động", "Active")
                 </span>
 
                 <div class="admin-topbar__user" title="@User.DisplayName()">
                     <span class="admin-avatar">@User.Initials()</span>
                     <span class="admin-topbar__name">
                         <strong>@User.DisplayName()</strong>
-                        <span>@(User.FindFirstValue(ClaimTypes.Role) == "Admin" ? "Quản trị viên" : "Nhân sự")</span>
+                        <span>@(User.FindFirstValue(ClaimTypes.Role) == "Admin" ? T("Quản trị viên", "Administrator") : T("Nhân sự", "Staff"))</span>
                     </span>
-                    <a class="av-link av-link--sm" href="/dang-xuat">Đăng xuất</a>
+                    <a class="av-link av-link--sm" href="/dang-xuat">@T("Đăng xuất", "Sign out")</a>
                 </div>
+                <partial name="_LanguageSwitcher" />
             </header>
 
-            <main class="admin-content">
+            <main id="main-content" class="admin-content" tabindex="-1">
                 @RenderBody()
             </main>
 
             <footer class="admin-footer">
-                <span>AeroViet · Hệ thống bán vé máy bay</span>
-                <span>Dữ liệu hệ thống · Giờ Việt Nam (UTC+7)</span>
+                <span>@T("AeroViet · Hệ thống bán vé máy bay", "AeroViet · Flight booking system")</span>
+                <span>@T("Dữ liệu hệ thống · Giờ Việt Nam (UTC+7)", "System data · Vietnam time (UTC+7)")</span>
             </footer>
         </div>
     </div>
@@ -112,6 +107,7 @@
     <partial name="_InstanceBadge" />
 
     <script src="~/js/site.js" asp-append-version="true"></script>
+    <partial name="_InteractionFeedback" />
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

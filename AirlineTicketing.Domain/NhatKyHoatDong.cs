@@ -2,6 +2,7 @@ namespace AirlineTicketing.Domain;
 
 public class NhatKyHoatDong
 {
+    public static string TaoMa() => "LOG-" + System.Security.Cryptography.RandomNumberGenerator.GetHexString(26);
     public int Id { get; set; }
     public string MaNhatKy { get; set; } = string.Empty;
     public int? TaiKhoanId { get; set; }

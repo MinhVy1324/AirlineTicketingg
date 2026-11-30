@@ -525,6 +525,8 @@ public sealed class ChuyenBayBUS(
         ThanhPhoDen = entity.TuyenBay.SanBayDen.ThanhPho,
         MayBayId = entity.MayBayId,
         HangHangKhongId = entity.HangHangKhongId,
+        MaHangHangKhong = entity.HangHangKhong?.MaHang ?? string.Empty,
+        TenHangHangKhong = entity.HangHangKhong?.TenHang ?? string.Empty,
         MaMayBay = entity.MayBay.MaMayBay,
         TenMayBay = entity.MayBay.TenMayBay,
         GioKhoiHanh = entity.GioKhoiHanh,

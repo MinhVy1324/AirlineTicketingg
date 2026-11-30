@@ -94,6 +94,12 @@ public sealed class DatVeBUSTests
         var clock = new TestTimeProvider(new DateTimeOffset(2026, 11, 4, 10, 0, 0, TimeSpan.Zero));
         var bookingBus = TaoDatVeBus(db, clock);
         var booking = await bookingBus.TaoDatVeAsync(TaoRequest(data.Flight1.Id, "12A"));
+        var storedBooking = await db.DatVes.SingleAsync(x => x.Id == booking.Id);
+        storedBooking.ThuePhi = 380_000m;
+        storedBooking.PhiDichVu = 70_000m;
+        storedBooking.PhiHanhLy = 250_000m;
+        storedBooking.TongTien += 700_000m;
+        await db.SaveChangesAsync();
         var paid = await bookingBus.XuLyKetQuaThanhToanAsync(new XuLyThanhToanDTO
         {
             MaDatVe = booking.MaDatVe, NhaCungCap = "FakePay", MaGiaoDich = "TX-1", ThanhCong = true
@@ -108,6 +114,7 @@ public sealed class DatVeBUSTests
         }, "customer@example.com");
         Assert.Equal("14C", changed.SoGhe);
         Assert.Equal(data.Flight2.GiaCoBan * 1.8m, changed.GiaVe);
+        Assert.Equal(data.Flight2.GiaCoBan * 1.8m + 700_000m, storedBooking.TongTien);
 
         var cancelled = await ticketBus.HuyVeAsync(new HuyVeDTO
         {

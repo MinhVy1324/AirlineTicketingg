@@ -215,7 +215,7 @@ public class ChuyenBaySearchTests
     public async Task TimChuyenBay_LocTheoNgayTheoMuiGioVietNam()
     {
         using var db = TestFixture.CreateDb();
-        var (_, _, _, route, _) = TestFixture.Seed(db);
+        var (_, _, _, route, baseFlight) = TestFixture.Seed(db);
 
         var aircraft = new MayBay
         {
@@ -230,6 +230,7 @@ public class ChuyenBaySearchTests
             new ChuyenBay
             {
                 SoHieu = "VN001",
+                HangHangKhongId = baseFlight.HangHangKhongId,
                 TuyenBayId = route.Id,
                 MayBay = aircraft,
                 GioKhoiHanh = new DateTimeOffset(2026, 11, 20, 0, 30, 0, TestFixture.Vietnam).ToUniversalTime(),
@@ -240,6 +241,7 @@ public class ChuyenBaySearchTests
             new ChuyenBay
             {
                 SoHieu = "VN002",
+                HangHangKhongId = baseFlight.HangHangKhongId,
                 TuyenBayId = route.Id,
                 MayBay = aircraft,
                 GioKhoiHanh = new DateTimeOffset(2026, 11, 20, 23, 30, 0, TestFixture.Vietnam).ToUniversalTime(),
@@ -250,6 +252,7 @@ public class ChuyenBaySearchTests
             new ChuyenBay
             {
                 SoHieu = "VN003",
+                HangHangKhongId = baseFlight.HangHangKhongId,
                 TuyenBayId = route.Id,
                 MayBay = aircraft,
                 GioKhoiHanh = new DateTimeOffset(2026, 11, 21, 0, 30, 0, TestFixture.Vietnam).ToUniversalTime(),

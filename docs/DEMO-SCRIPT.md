@@ -66,8 +66,7 @@ số hiệu, giá, số ghế còn lại; dải giá 7 ngày phía trên.
 
 ### 2.3 Thanh toán và nhận vé
 
-9. Ở trang thanh toán, chọn **Thẻ ngân hàng**; form đã điền sẵn thẻ demo
-   `4242 4242 4242 4242`, `12/28`, CVV `123`. Tick đồng ý điều khoản, bấm **Thanh toán**.
+9. Ở trang thanh toán, chọn **Thẻ mô phỏng** và giữ mẫu **Visa •••• 4242**. Xác nhận điều khoản rồi bấm **Thanh toán mô phỏng**.
 10. Ghi lại **mã đặt chỗ (PNR)** trên trang thành công.
 
 **Kết quả mong đợi:** trang thành công hiển thị PNR, trạng thái vé, nút tải PDF; email vé được ghi
@@ -131,9 +130,9 @@ bảng chuyến và danh sách việc cần xử lý.
 
 ### 4.3 Xác nhận thanh toán chuyển khoản
 
-5. Quay lại khu khách (cửa sổ ẩn danh), đặt thêm một vé với phương thức **Chuyển khoản**.
-6. Ở trang QR, bấm **Tôi đã chuyển khoản** (hệ thống chỉ ghi nhận, không tự xác nhận).
-7. Vào `manager` → `/quan-ly/dat-ve`, tìm PNR đó, bấm **Xác nhận đã thanh toán**.
+5. Quay lại khu khách, đặt thêm một vé với phương thức **VietQR demo**.
+6. Ở trang QR, ghi lại PNR và số tiền rồi bấm **Báo đã chuyển khoản demo**.
+7. Vào `/quan-ly/thanh-toan-vnpay` bằng tài khoản Manager. Tìm PNR trong **Khoản thu**, nhập mã chứng từ mô phỏng và số tiền khớp khoản thu rồi bấm **Ghi nhận khoản thu**.
 
 **Kết quả mong đợi:** booking chuyển `Đã xác nhận`, vé được phát hành, email vé được gửi; lịch sử
 đặt chỗ ghi người xác nhận.

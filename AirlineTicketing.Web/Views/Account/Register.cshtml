@@ -1,104 +1,27 @@
 @model RegisterViewModel
 @{
-    Layout = "_AuthLayout";
-    ViewData["Title"] = "Đăng ký tài khoản khách hàng";
+    ViewData["Title"] = T("Đăng ký tài khoản", "Create an account");
 }
-
-<div class="auth">
-    <aside class="auth__hero">
-        <a class="av-brand av-brand--light" href="/">
-            <span class="av-brand__mark">@Html.Icon("plane", 23)</span>
-            <span class="av-brand__name">AeroViet</span>
-        </a>
-
-        <div class="auth__hero-content">
-            <span class="auth__eyebrow">TÀI KHOẢN HÀNH KHÁCH</span>
-            <h1 class="auth__hero-title">Quản lý mọi chuyến bay trong một nơi.</h1>
-            <p class="auth__hero-text">
-                Tạo tài khoản khách hàng từ thông tin liên hệ của bạn. Nếu email đã từng đặt vé trước đó,
-                hệ thống sẽ tự động liên kết hồ sơ và hiển thị toàn bộ vé của bạn.
-            </p>
-            <div class="auth__commitments">
-                <span>✓ Tự động liên kết hồ sơ khách hàng</span>
-                <span>✓ Tải vé PDF &amp; đổi/hoàn trực tuyến</span>
-            </div>
-        </div>
-
-        <p class="auth__hero-foot">AeroViet · Kết nối hành trình Việt</p>
-    </aside>
-
-    <section class="auth__panel">
-        <div class="auth__panel-top">
-            <a class="av-link av-muted" href="/dang-nhap">Đã có tài khoản? Đăng nhập</a>
-        </div>
-
-        <form class="auth__form" method="post" asp-controller="Account" asp-action="Register">
-            @Html.AntiForgeryToken()
-
-            <div class="av-stack av-gap-8">
-                <span class="av-eyebrow">ĐĂNG KÝ KHÁCH HÀNG</span>
-                <h1 class="auth__title">Tạo tài khoản AeroViet</h1>
-                <p class="auth__sub">Nhập thông tin khách hàng để liên kết hồ sơ và quản lý vé của riêng bạn.</p>
-            </div>
-
-            @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
-            {
-                <p class="auth__error" role="alert">@Model.ErrorMessage</p>
-            }
-
-            <label class="av-field">
-                <span class="av-label">Họ và tên <span class="req">*</span></span>
-                <span class="av-control">
-                    <input type="text" name="hoTen" value="@Model.HoTen" autocomplete="name" required />
-                </span>
-            </label>
-
-            <label class="av-field">
-                <span class="av-label">Tên đăng nhập <span class="req">*</span></span>
-                <span class="av-control">
-                    <input type="text" name="tenDangNhap" value="@Model.TenDangNhap" autocomplete="username" required />
-                </span>
-            </label>
-
-            <label class="av-field">
-                <span class="av-label">Email <span class="req">*</span></span>
-                <span class="av-control">
-                    <input type="email" name="email" value="@Model.Email" autocomplete="email" required />
-                    @Html.Icon("mail", 17)
-                </span>
-            </label>
-
-            <label class="av-field">
-                <span class="av-label">Số điện thoại <span class="req">*</span></span>
-                <span class="av-control">
-                    <input type="tel" name="soDienThoai" value="@Model.SoDienThoai" autocomplete="tel" required />
-                </span>
-            </label>
-
-            <label class="av-field">
-                <span class="av-label">Mật khẩu (tối thiểu 6 ký tự) <span class="req">*</span></span>
-                <span class="av-control">
-                    <input type="password" name="password" autocomplete="new-password" minlength="6" required />
-                </span>
-            </label>
-
-            <label class="av-field">
-                <span class="av-label">Xác nhận mật khẩu <span class="req">*</span></span>
-                <span class="av-control">
-                    <input type="password" name="confirmPassword" autocomplete="new-password" minlength="6" required />
-                </span>
-            </label>
-
-            <button type="submit" class="av-btn av-btn--primary av-btn--lg av-btn--block">Tạo tài khoản khách hàng</button>
-
-            <p class="auth__foot">
-                Đã có tài khoản? <a class="av-link" href="/dang-nhap">Quay lại đăng nhập</a>.
-            </p>
-        </form>
-
-        <div class="auth__panel-bottom">
-            <span>Cần hỗ trợ? @ViewData["SupportHotline"] · @ViewData["SupportEmail"]</span>
-            <span>© 2026 AeroViet · Điều khoản sử dụng · Bảo mật</span>
+<div class="av-page av-container">
+    <section class="av-card account-form">
+        <div class="av-card__body av-card__stack">
+            <h1 class="av-page-title">@ViewData["Title"]</h1>
+            <p>@T("Tạo tên đăng nhập và mật khẩu riêng cho AeroViet. Bạn sẽ bổ sung thông tin liên hệ sau khi đăng nhập.",
+                  "Create a username and password for AeroViet. You will add your contact details after signing in.")</p>
+            <form asp-action="Register" method="post" class="av-stack av-gap-16">
+                @if (Model.Error is { } error) { <p class="auth__error" role="alert">@error</p> }
+                <label class="av-field">
+                    <span class="av-label">@T("Tên đăng nhập", "Username")</span>
+                    <span class="av-control"><input asp-for="Username" autocomplete="username" minlength="3" maxlength="50" required /></span>
+                </label>
+                <label class="av-field">
+                    <span class="av-label">@T("Mật khẩu AeroViet", "AeroViet password")</span>
+                    <span class="av-control"><input type="password" name="Password" autocomplete="new-password" minlength="12" maxlength="128" required /></span>
+                </label>
+                <p class="av-caption">@T("Dùng mật khẩu từ 12 đến 128 ký tự.", "Use a password between 12 and 128 characters.")</p>
+                <button type="submit" class="av-btn av-btn--primary">@T("Tạo tài khoản", "Create account")</button>
+            </form>
+            <a class="av-link" href="/dang-nhap">@T("Quay lại đăng nhập", "Back to sign in")</a>
         </div>
     </section>
 </div>

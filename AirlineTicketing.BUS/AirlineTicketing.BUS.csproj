@@ -12,4 +12,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The active booking and reporting services supersede these parallel branch implementations. -->
+    <Compile Remove="IThanhToanBUS.cs;IThongKeBUS.cs;ThanhToanBUS.cs" />
+  </ItemGroup>
 </Project>

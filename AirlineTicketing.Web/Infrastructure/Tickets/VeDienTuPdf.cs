@@ -1,5 +1,6 @@
 using AirlineTicketing.BUS;
 using AirlineTicketing.Domain;
+using AirlineTicketing.Web.Infrastructure.Payments;
 using QRCoder;
 using QuestPDF.Drawing;
 using QuestPDF.Fluent;
@@ -73,13 +74,12 @@ public static class VeDienTuPdf
             ? "—"
             : Money.Duration(chuyenBay.GioHaCanh - chuyenBay.GioKhoiHanh);
 
-        var thanhToan = booking.ThanhToans
-            .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong)
+        var ticketPayments = booking.ThanhToans
+            .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong && !VnpayBookingService.IsRefundOnly(x)).ToArray();
+        var thanhToan = ticketPayments
             .OrderByDescending(x => x.NgayHoanTat ?? x.NgayTao)
             .FirstOrDefault();
-        var daThanhToan = booking.ThanhToans
-            .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong)
-            .Sum(x => x.SoTien);
+        var daThanhToan = ticketPayments.Sum(x => x.SoTien);
         if (daThanhToan <= 0) daThanhToan = booking.TongTien;
 
         var phatHanh = veDau?.NgayPhatHanh ?? booking.NgayXacNhan ?? now;
@@ -224,11 +224,11 @@ public static class VeDienTuPdf
                         foreach (var ve in booking.Ves.OrderBy(x => x.Id))
                         {
                             table.Cell().BorderBottom(0.6f).BorderColor(MauVien).Padding(6)
-                                .Text(ve.HanhKhach?.HoTen ?? "—").FontSize(9f).SemiBold();
+                                .Text(JourneyTicketText.Person(ve) + "\n" + JourneyTicketText.Flight(ve) + $"\nHành lý: {ve.HanhLyXachTayKg} kg xách tay + {ve.HanhLyKyGuiKg} kg ký gửi").FontSize(8f);
                             table.Cell().BorderBottom(0.6f).BorderColor(MauVien).Padding(6)
-                                .Text(string.IsNullOrWhiteSpace(ve.SoGhe) ? "—" : ve.SoGhe).FontSize(9f);
+                                .Text(JourneyTicketText.Seat(booking, ve)).FontSize(8f);
                             table.Cell().BorderBottom(0.6f).BorderColor(MauVien).Padding(6)
-                                .Text(string.IsNullOrWhiteSpace(ve.HangVe) ? "—" : ve.HangVe).FontSize(8.5f);
+                                .Text(JourneyBookingBuilder.CabinOf(ve.HangVe).Name).FontSize(8.5f);
                             table.Cell().BorderBottom(0.6f).BorderColor(MauVien).Padding(6)
                                 .Text(ve.MaVe).FontSize(8.5f).FontColor(MauNavy);
                         }

@@ -27,15 +27,25 @@ public sealed class FileEmailSender(
         var safeRecipient = new string(message.To
             .Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_' or '@' ? ch : '_')
             .ToArray());
-        var path = Path.Combine(folder,
-            $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{safeRecipient}-{Guid.NewGuid().ToString("N")[..6]}.eml");
+        var name = message.DeliveryId is Guid id
+            ? $"{safeRecipient}-{id:N}.eml"
+            : $"{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}-{safeRecipient}-{Guid.NewGuid().ToString("N")[..6]}.eml";
+        var path = Path.Combine(folder, name);
 
         var content = BuildMime(message,
             string.IsNullOrWhiteSpace(message.FromAddress) ? _options.FromAddress : message.FromAddress!,
             string.IsNullOrWhiteSpace(message.FromName) ? _options.FromName : message.FromName!);
 
-        await File.WriteAllTextAsync(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            cancellationToken);
+        var temporary = path + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temporary, content, new UTF8Encoding(false), cancellationToken);
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
 
         logger.LogInformation(
             "Email demo '{Subject}' cho {To} đã ghi vào {Path} ({Channel}).",
@@ -57,6 +67,8 @@ public sealed class FileEmailSender(
         builder.Append('<').Append(message.To).Append(">\r\n");
         builder.Append("Subject: ").Append(EncodeHeader(message.Subject)).Append("\r\n");
         builder.Append("Date: ").Append(DateTimeOffset.UtcNow.ToString("r")).Append("\r\n");
+        if (message.DeliveryId is Guid deliveryId)
+            builder.Append("Message-ID: <").Append(deliveryId.ToString("N")).Append("@aeroviet.vn>\r\n");
         builder.Append("MIME-Version: 1.0\r\n");
         builder.Append("Content-Type: multipart/mixed; boundary=\"").Append(boundary).Append("\"\r\n\r\n");
 

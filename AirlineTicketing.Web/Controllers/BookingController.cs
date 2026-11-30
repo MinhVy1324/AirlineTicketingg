@@ -3,13 +3,17 @@ using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.DTO;
 using AirlineTicketing.Web.Infrastructure;
-using AirlineTicketing.Web.Infrastructure.Tickets;
+using AirlineTicketing.Web.Infrastructure.Payments;
 using AirlineTicketing.Web.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Npgsql;
 using QRCoder;
 using System.Text.Json;
+using System.Security.Claims;
+using System.Globalization;
 
 namespace AirlineTicketing.Web.Controllers;
 
@@ -17,13 +21,16 @@ namespace AirlineTicketing.Web.Controllers;
 public class BookingController(
     AppDbContext dbContext,
     CauHinhHeThongBUS cauHinhHeThong,
-    GuiVeDienTuService guiVeDienTu,
-    ILogger<BookingController> logger) : Controller
+    BookingCheckoutService checkoutService,
+    VnpayBookingService vnpay,
+    IOptions<VnpayOptions> vnpayConfiguration,
+    JourneyBookingBuilder journeys,
+    DatVeBUS datVeBUS) : Controller
 {
-    private const string KeyFlightId = "booking.flightId";
-    private const string KeyPassenger = "booking.passenger";
-    private const string KeyBaggageFee = "booking.baggageFee";
-    private const string KeySeat = "booking.seat";
+    private const string KeyFlightId = BookingSession.FlightId;
+    private const string KeyPassenger = BookingSession.Passenger;
+    private const string KeyBaggageCode = BookingSession.BaggageCode;
+    private const string KeySeat = BookingSession.Seat;
     private const string KeyBookingId = BookingSession.BookingId;
     private const string ReportedTransferAction = "KhachBaoDaChuyenKhoan";
 
@@ -33,20 +40,44 @@ public class BookingController(
     public async Task<IActionResult> Passengers(
         int? flightId,
         string? loi,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int? returnFlightId = null, int? adults = null, int? children = null, int? infants = null, string? cabin = null)
     {
+        Response.Headers.CacheControl = "no-store";
+        if (!ModelState.IsValid) return BadRequest("Thông tin hành trình không hợp lệ. Vui lòng chọn lại chuyến bay.");
+        JourneySelection? selection;
+        try
+        {
+            selection = flightId.HasValue
+                ? new JourneySelection(flightId.Value, returnFlightId, new(adults ?? 1, children ?? 0, infants ?? 0), JourneyRules.Cabin(cabin).Code)
+                : LoadJourney();
+            selection?.Party.Validate();
+        }
+        catch (ArgumentException e) { return BadRequest(e.Message); }
+        if (selection is not null)
+        {
+            if (LoadJourney() != selection) { HttpContext.Session.Remove(BookingSession.JourneyForm); HttpContext.Session.Remove(KeySeat); }
+            HttpContext.Session.SetString(BookingSession.Journey, JsonSerializer.Serialize(selection));
+            HttpContext.Session.SetInt32(KeyFlightId, selection.FlightId);
+            if (!selection.IsLegacy)
+            {
+                var group = await journeys.BuildAsync(selection, LoadJourneyForm(), HttpContext.Session.GetInt32(KeyBookingId), cancellationToken);
+                return group is null ? Redirect("/chuyen-bay") : View("JourneyPassengers", group);
+            }
+        }
         var id = flightId ?? HttpContext.Session.GetInt32(KeyFlightId);
         if (id is null || id <= 0)
         {
             return Redirect("/chuyen-bay");
         }
 
+        if (HttpContext.Session.GetInt32(KeyFlightId) != id.Value) HttpContext.Session.Remove(KeySeat);
         HttpContext.Session.SetInt32(KeyFlightId, id.Value);
         var seat = HttpContext.Session.GetString(KeySeat);
         var model = await BuildBookingModelAsync(
             id.Value,
             LoadPassengerFromSession(),
-            HttpContext.Session.GetInt32(KeyBaggageFee) ?? 0,
+            HttpContext.Session.GetString(KeyBaggageCode) ?? BaggageCatalog.None,
             seat,
             cancellationToken);
         if (model is null)
@@ -75,6 +106,8 @@ public class BookingController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Passengers(IFormCollection form, CancellationToken cancellationToken)
     {
+        var selection = LoadJourney();
+        if (selection is { IsLegacy: false }) return await SubmitJourneyAsync(selection, cancellationToken);
         var passenger = new PassengerFormModel
         {
             LastName = form["lastName"].ToString().Trim(),
@@ -82,55 +115,57 @@ public class BookingController(
             Gender = form["gender"].ToString().Trim(),
             DateOfBirth = form["dateOfBirth"].ToString().Trim(),
             Nationality = form["nationality"].ToString().Trim(),
-            IdentityNumber = form["identityNumber"].ToString().Trim(),
-            Email = form["email"].ToString().Trim(),
+            IdentityNumber = form["identityNumber"].ToString().Trim().ToUpperInvariant(),
+            Email = form["email"].ToString().Trim().ToLowerInvariant(),
             Phone = form["phone"].ToString().Trim()
         };
-
-        if (int.TryParse(form["flightId"], out var fid) && fid > 0)
-        {
-            HttpContext.Session.SetInt32(KeyFlightId, fid);
-        }
-
-        decimal baggageFee = 0;
-        if (decimal.TryParse(form["baggage"], out var bf)) baggageFee = Math.Max(0, bf);
-        HttpContext.Session.SetInt32(KeyBaggageFee, (int)baggageFee);
+        if (!int.TryParse(form["flightId"], out var flightId) || flightId <= 0)
+            return BadRequest("Chuyến bay không hợp lệ.");
+        var baggage = BaggageCatalog.Find(form["baggage"].ToString());
+        var seatCode = form["seat"].ToString().Trim().ToUpperInvariant();
+        HttpContext.Session.SetInt32(KeyFlightId, flightId);
         HttpContext.Session.SetString(KeyPassenger, JsonSerializer.Serialize(passenger));
-
-        var flightId = HttpContext.Session.GetInt32(KeyFlightId);
-        if (flightId is null) return Redirect("/chuyen-bay");
-
-        var seatCode = form["seat"].ToString().Trim();
-        var seatMap = await FlightServices.ChuyenBay(dbContext).LaySoDoGheAsync(flightId.Value, cancellationToken);
-        var seat = seatMap.Ghes.FirstOrDefault(x =>
-            string.Equals(x.SoGhe, seatCode, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(x.TrangThai, "Trong", StringComparison.OrdinalIgnoreCase));
-
-        if (seat is null)
+        var model = await BuildBookingModelAsync(flightId, passenger,
+            baggage?.Code ?? BaggageCatalog.None, seatCode, cancellationToken);
+        if (model is null) return Redirect("/chuyen-bay");
+        model.ValidationErrors = PassengerValidation.Validate(passenger,
+            DateOnly.FromDateTime(model.Flight.Departure.DateTime));
+        if (baggage is null)
+            model.ValidationErrors["baggage"] = "Gói hành lý không hợp lệ. Vui lòng chọn lại.";
+        if (model.SeatCode == "Chưa chọn")
+            model.ValidationErrors["seat"] = "Vui lòng chọn một ghế còn trống.";
+        if (model.ValidationErrors.Count > 0) return View(model);
+        try
         {
-            var model = await BuildBookingModelAsync(
-                flightId.Value, passenger, (int)baggageFee, null, cancellationToken);
-            if (model is null) return Redirect("/chuyen-bay");
-
-            model.SeatError = string.IsNullOrWhiteSpace(seatCode)
-                ? "Vui lòng chọn một chỗ ngồi trước khi sang bước thanh toán."
-                : $"Ghế {seatCode} không còn trống. Vui lòng chọn ghế khác.";
+            var hold = await checkoutService.HoldAsync(flightId, seatCode, passenger,
+                baggage!.Code, HttpContext.Session.GetInt32(KeyBookingId), cancellationToken, RegisteredCustomerId());
+            HttpContext.Session.SetInt32(KeyBookingId, hold.Id);
+            HttpContext.Session.SetString(KeySeat, seatCode);
+            HttpContext.Session.SetString(KeyBaggageCode, baggage.Code);
+            return RedirectToAction(nameof(Checkout));
+        }
+        catch (BookingValidationException exception)
+        {
+            model.ValidationErrors[exception.Field] = exception.Message;
             return View(model);
         }
-
-        HttpContext.Session.SetString(KeySeat, seat.SoGhe);
-        return RedirectToAction(nameof(Checkout));
+        catch (DbUpdateException exception) when (IsDuplicateSeat(exception) || IsDuplicatePassengerTicket(exception))
+        {
+            model.ValidationErrors["seat"] = "Chỗ hoặc hành khách vừa được đặt ở phiên khác. Vui lòng kiểm tra và chọn lại.";
+            return View(model);
+        }
     }
 
     [HttpGet("/dat-ve/hanh-khach/kiem-tra")]
     public async Task<IActionResult> ReviewPassengers(CancellationToken cancellationToken)
     {
+        if (LoadJourney() is { IsLegacy: false }) return await Passengers(null, null, cancellationToken);
         var id = HttpContext.Session.GetInt32(KeyFlightId);
         if (id is null) return Redirect("/chuyen-bay");
         var model = await BuildBookingModelAsync(
             id.Value,
             LoadPassengerFromSession(),
-            HttpContext.Session.GetInt32(KeyBaggageFee) ?? 0,
+            HttpContext.Session.GetString(KeyBaggageCode) ?? BaggageCatalog.None,
             HttpContext.Session.GetString(KeySeat),
             cancellationToken);
         return model is null ? Redirect("/chuyen-bay") : View("Passengers", model);
@@ -139,153 +174,133 @@ public class BookingController(
     [HttpGet("/dat-ve/thanh-toan")]
     public async Task<IActionResult> Checkout(CancellationToken cancellationToken)
     {
-        var id = HttpContext.Session.GetInt32(KeyFlightId);
-        if (id is null) return Redirect("/chuyen-bay");
-        var seat = HttpContext.Session.GetString(KeySeat);
-        if (string.IsNullOrWhiteSpace(seat)) return RedirectToAction(nameof(Passengers), new { loi = "chon-ghe" });
-
-        var model = await BuildBookingModelAsync(
-            id.Value,
-            LoadPassengerFromSession(),
-            HttpContext.Session.GetInt32(KeyBaggageFee) ?? 0,
-            seat,
-            cancellationToken);
-        if (model is null) return Redirect("/chuyen-bay");
-        if (model.SeatCode == "Chưa chọn")
-        {
-            HttpContext.Session.Remove(KeySeat);
-            return RedirectToAction(nameof(Passengers), new { loi = "ghe-da-bi-chon" });
-        }
-
-        return View(model);
+        var booking = await CurrentBookingAsync(cancellationToken);
+        if (booking is null) return RedirectToAction(nameof(Passengers));
+        if (booking.TrangThai == TrangThaiDatVe.DaXacNhan)
+            return RedirectToAction(nameof(Success), new { pnr = booking.MaDatVe });
+        if (booking.TrangThai != TrangThaiDatVe.ChoThanhToan || booking.HetHanGiuCho <= DateTimeOffset.UtcNow)
+            return RedirectToAction(nameof(Expired));
+        Response.Headers.CacheControl = "no-store";
+        return View(await BuildCheckoutAsync(booking, null, cancellationToken));
     }
 
     [HttpPost("/dat-ve/thanh-toan")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Checkout(IFormCollection form, CancellationToken cancellationToken)
     {
-        var id = HttpContext.Session.GetInt32(KeyFlightId);
-        if (id is null) return Redirect("/chuyen-bay");
-
-        var passenger = LoadPassengerFromSession() ?? new PassengerFormModel();
-        if (!string.IsNullOrWhiteSpace(form["email"])) passenger.Email = form["email"].ToString().Trim();
-        if (!string.IsNullOrWhiteSpace(form["phone"])) passenger.Phone = form["phone"].ToString().Trim();
-
-        var seatCode = HttpContext.Session.GetString(KeySeat);
-        if (string.IsNullOrWhiteSpace(seatCode))
+        var booking = await CurrentBookingAsync(cancellationToken);
+        if (booking is null) return RedirectToAction(nameof(Passengers));
+        if (booking.TrangThai == TrangThaiDatVe.DaXacNhan)
+            return RedirectToAction(nameof(Success), new { pnr = booking.MaDatVe });
+        if (booking.TrangThai != TrangThaiDatVe.ChoThanhToan || booking.HetHanGiuCho <= DateTimeOffset.UtcNow)
+            return RedirectToAction(nameof(Expired));
+        Response.Headers.CacheControl = "no-store";
+        var payment = form["payment"].ToString();
+        var model = await BuildCheckoutAsync(booking, payment, cancellationToken);
+        if (payment is not ("card" or "transfer" or "vnpay"))
         {
-            return RedirectToAction(nameof(Passengers), new { loi = "chon-ghe" });
+            model.PaymentError = "Vui lòng chọn phương thức thanh toán hợp lệ.";
+            return View(model);
         }
-
-        var model = await BuildBookingModelAsync(
-            id.Value,
-            passenger,
-            HttpContext.Session.GetInt32(KeyBaggageFee) ?? 0,
-            seatCode,
-            cancellationToken);
-        if (model is null) return Redirect("/chuyen-bay");
-
-        if (model.SeatCode == "Chưa chọn")
+        if (model.PendingPayment is not null && model.PendingPayment != payment)
         {
-            HttpContext.Session.Remove(KeySeat);
-            return RedirectToAction(nameof(Passengers), new { loi = "ghe-da-bi-chon" });
+            model.PaymentError = "Đặt chỗ đã có giao dịch đang chờ. Hãy tiếp tục với phương thức đã chọn.";
+            return View(model);
         }
-
-        var payment = string.Equals(form["payment"], "transfer", StringComparison.OrdinalIgnoreCase)
-            ? "transfer"
-            : "card";
-        model.SelectedPayment = payment;
-
-        string cardBrand = "Visa";
-        string cardLast4 = string.Empty;
+        if ((form.ContainsKey("email") && !string.Equals(form["email"].ToString().Trim(),
+                booking.EmailLienHe, StringComparison.OrdinalIgnoreCase))
+            || (form.ContainsKey("phone") && form["phone"].ToString().Trim() != booking.SoDienThoaiLienHe))
+        {
+            model.PaymentError = "Thông tin liên hệ đã thay đổi. Vui lòng quay lại bước hành khách để xác nhận.";
+            return View(model);
+        }
+        string brand = "Visa", last4 = "4242";
         if (payment == "card")
         {
-            var cardError = ValidateCard(form, out cardBrand, out cardLast4);
-            if (cardError is not null)
+            var error = ReadDemoCard(form, model, out brand, out last4);
+            if (error is not null)
             {
-                model.PaymentError = cardError;
+                model.PaymentError = error;
                 return View(model);
             }
         }
-
-        // Mỗi hành khách chỉ được giữ 1 vé trên một chuyến bay (ràng buộc duy nhất
-        // IX_Ves_ChuyenBayId_HanhKhachId). Kiểm tra trước khi thanh toán để trả về
-        // thông báo rõ ràng thay vì để lỗi ràng buộc rơi vào trang "thanh toán thất bại".
-        var existingTicket = await FindActiveTicketAsync(id.Value, passenger.IdentityNumber, cancellationToken);
-        if (existingTicket is not null)
-        {
-            // Bấm "Thanh toán" lặp lại cho đúng chỗ vừa đặt: trả về đặt chỗ đã tạo.
-            if (IsRepeatSubmission(existingTicket, seatCode))
-            {
-                HttpContext.Session.SetInt32(KeyBookingId, existingTicket.DatVeId);
-                HttpContext.Session.Remove(KeySeat);
-                return RedirectToAction(nameof(Success), new { pnr = existingTicket.DatVe.MaDatVe });
-            }
-
-            model.BookingError = DuplicatePassengerMessage(passenger.FullName, existingTicket.DatVe.MaDatVe);
-            return View(model);
-        }
-
         try
         {
-            var booking = await CreateBookingAsync(
-                model, passenger, seatCode, payment == "transfer", cardBrand, cardLast4, cancellationToken);
-            HttpContext.Session.SetInt32(KeyBookingId, booking.Id);
-            HttpContext.Session.Remove(KeySeat);
-
-            if (payment == "transfer")
+            decimal? expectedTotal = null;
+            if (form.TryGetValue("expectedTotal", out var submittedTotal))
             {
-                return RedirectToAction(nameof(Transfer), new { pnr = booking.MaDatVe });
+                if (!decimal.TryParse(submittedTotal, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount))
+                    throw new BookingValidationException("promotion", "Tổng tiền không hợp lệ. Vui lòng tải lại trang.");
+                expectedTotal = amount;
             }
-
-            // Thẻ đã thanh toán thành công: gửi vé điện tử ngay. Lỗi gửi email
-            // không được làm hỏng luồng đặt vé, khách vẫn tải được PDF tại trang thành công.
-            var guiVe = await GuiVeDienTuAsync(booking.Id, cancellationToken);
-            TempData["TicketEmailMessage"] = guiVe switch
+            if (payment == "vnpay")
             {
-                { ThanhCong: true } => $"Đã gửi vé điện tử tới {guiVe.Email}.",
-                { ThanhCong: false } => $"{guiVe.Loi} Bạn vẫn tải được vé PDF bên dưới.",
-                _ => null
-            };
-            TempData["TicketEmailTone"] = guiVe is { ThanhCong: false } ? "warning" : "success";
-            return RedirectToAction(nameof(Success), new { pnr = booking.MaDatVe });
+                var address = HttpContext.Connection.RemoteIpAddress;
+                if (address?.IsIPv4MappedToIPv6 == true) address = address.MapToIPv4();
+                var customerIp = address is null || System.Net.IPAddress.IsLoopback(address)
+                    ? "127.0.0.1" : address.ToString();
+                return Redirect(await vnpay.StartAsync(booking.Id, expectedTotal, customerIp, cancellationToken));
+            }
+            var completed = await checkoutService.CompleteAsync(booking.Id, payment == "transfer", brand, last4, expectedTotal, cancellationToken);
+            if (payment == "transfer")
+                return RedirectToAction(nameof(Transfer), new { pnr = completed.MaDatVe });
+            return RedirectToAction(nameof(Success), new { pnr = completed.MaDatVe });
         }
-        catch (InvalidOperationException)
+        catch (BookingValidationException exception)
         {
-            HttpContext.Session.Remove(KeySeat);
-            return RedirectToAction(nameof(Passengers), new { loi = "ghe-da-bi-chon" });
-        }
-        catch (DbUpdateException ex) when (IsDuplicateSeat(ex))
-        {
-            HttpContext.Session.Remove(KeySeat);
-            return RedirectToAction(nameof(Passengers), new { loi = "ghe-da-bi-chon" });
-        }
-        catch (DbUpdateException ex) when (IsDuplicatePassengerTicket(ex))
-        {
-            logger.LogWarning(ex,
-                "Trùng hành khách trên cùng chuyến bay {FlightId} khi thanh toán", id.Value);
-            model.BookingError =
-                "Hành khách này vừa được đặt vé cho chuyến bay đang chọn ở một phiên khác. " +
-                "Mỗi hành khách chỉ được giữ một vé trên cùng một chuyến bay. " +
-                "Vui lòng chọn chuyến bay khác hoặc kiểm tra lại mục Vé của tôi.";
+            if (exception.Field == "promotion")
+            {
+                TempData["PromotionError"] = exception.Message;
+                return RedirectToAction(nameof(Checkout));
+            }
+            model.PaymentError = exception.Message;
             return View(model);
         }
-        catch (Exception ex)
+    }
+
+    private async Task<BookingViewModel> BuildCheckoutAsync(DatVe booking, string? payment, CancellationToken ct)
+    {
+        var model = ToBookingViewModel(booking, await cauHinhHeThong.LayChinhSachAsync(ct));
+        var pending = booking.ThanhToans.FirstOrDefault(x => x.TrangThai == TrangThaiThanhToan.ChoXuLy);
+        model.PendingPayment = pending?.NhaCungCap switch
         {
-            logger.LogError(ex,
-                "Thanh toán thất bại cho chuyến bay {FlightId}, ghế {SeatCode}", id.Value, seatCode);
-            return RedirectToAction(nameof(PaymentFailed));
+            VietQr.Provider => "transfer",
+            VnpayOptions.Provider => "vnpay",
+            _ => null
+        };
+        model.SelectedPayment = model.PendingPayment ?? (payment switch
+        {
+            "transfer" => "transfer",
+            "card" => "card",
+            "vnpay" when vnpayConfiguration.Value.Ready => "vnpay",
+            _ => vnpayConfiguration.Value.Ready ? "vnpay" : "card"
+        });
+        return model;
+    }
+
+    [HttpPost("/dat-ve/khuyen-mai")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Promotion(string? code, bool remove, CancellationToken ct)
+    {
+        var bookingId = HttpContext.Session.GetInt32(KeyBookingId);
+        if (!bookingId.HasValue) return RedirectToAction(nameof(Passengers));
+        try
+        {
+            await checkoutService.ApplyPromotionAsync(bookingId.Value, code, remove, ct);
+            TempData["PromotionMessage"] = remove ? "Đã bỏ mã ưu đãi." : "Đã áp dụng mã ưu đãi.";
         }
+        catch (BookingValidationException exception)
+        {
+            TempData["PromotionError"] = exception.Message;
+        }
+        return RedirectToAction(nameof(Checkout));
     }
 
     [HttpGet("/dat-ve/chuyen-khoan/{pnr}")]
     public async Task<IActionResult> Transfer(string pnr, CancellationToken cancellationToken)
     {
         var booking = await LoadBookingAsync(pnr, cancellationToken);
-        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking))
-        {
-            return NotFound();
-        }
+        if (booking is null || !CanAccessBooking(booking)) return NotFound();
 
         if (booking.TrangThai == TrangThaiDatVe.DaXacNhan)
         {
@@ -298,6 +313,9 @@ public class BookingController(
                 "Đặt chỗ này đã được xử lý hoặc không còn hiệu lực. Vui lòng kiểm tra Vé của tôi.", "warning"));
         }
 
+        var payment = PendingTransfer(booking);
+        if (payment is null) return RedirectToAction(nameof(Checkout));
+
         var now = DateTimeOffset.UtcNow;
         if (booking.HetHanGiuCho <= now)
         {
@@ -306,18 +324,20 @@ public class BookingController(
                 "Vui lòng tìm chuyến bay và đặt lại. Ghế đã được trả về sơ đồ.", "warning"));
         }
 
+        Response.Headers.CacheControl = "no-store";
         var ve = booking.Ves.OrderBy(x => x.Id).FirstOrDefault();
         var model = new QrPaymentViewModel
         {
+            Journey = JourneyBookingBuilder.UsesJourney(booking) ? JourneyBookingBuilder.FromBooking(booking) : null,
             Pnr = booking.MaDatVe,
-            Amount = booking.TongTien,
+            Amount = payment.SoTien,
             Memo = $"AEROVIET {booking.MaDatVe}",
             HoldUntilText = FlightMapping.ToVietnamTime(booking.HetHanGiuCho)
                 .ToString("HH:mm 'ngày' dd/MM/yyyy"),
             QrUrl = Url.Action(nameof(TransferQr), new { pnr }) ?? string.Empty,
             SeatCode = ve?.SoGhe ?? "—",
             FlightNumber = ve?.ChuyenBay?.SoHieu ?? "—",
-            PassengerName = booking.KhachHang?.HoTen ?? "—",
+            PassengerName = ve?.HanhKhach?.HoTen ?? "—",
             Reported = booking.LichSus.Any(x => x.HanhDong == ReportedTransferAction)
         };
 
@@ -328,9 +348,13 @@ public class BookingController(
     public async Task<IActionResult> TransferQr(string pnr, CancellationToken cancellationToken)
     {
         var booking = await LoadBookingAsync(pnr, cancellationToken);
-        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking)) return NotFound();
+        if (booking is null || !CanAccessBooking(booking)) return NotFound();
 
-        var payload = VietQr.BuildPayload(booking.TongTien, $"AEROVIET {booking.MaDatVe}");
+        var payment = PendingTransfer(booking);
+        if (booking.TrangThai != TrangThaiDatVe.ChoThanhToan || booking.HetHanGiuCho <= DateTimeOffset.UtcNow
+            || payment is null)
+            return NotFound();
+        var payload = VietQr.BuildPayload(payment.SoTien, $"AEROVIET {booking.MaDatVe}");
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.M);
         using var qr = new PngByteQRCode(data);
@@ -344,6 +368,8 @@ public class BookingController(
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ConfirmTransfer(string pnr, CancellationToken cancellationToken)
     {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await BookingCheckoutService.LockAsync(dbContext, cancellationToken);
         var booking = await dbContext.DatVes
             .Include(x => x.KhachHang)
             .Include(x => x.Ves)
@@ -351,10 +377,7 @@ public class BookingController(
             .Include(x => x.LichSus)
             .FirstOrDefaultAsync(x => x.MaDatVe == pnr, cancellationToken);
 
-        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking))
-        {
-            return NotFound();
-        }
+        if (booking is null || !CanAccessBooking(booking)) return NotFound();
 
         if (booking.TrangThai == TrangThaiDatVe.DaXacNhan)
         {
@@ -366,13 +389,12 @@ public class BookingController(
         {
             Expire(booking, now);
             await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return View("Expired", Outcome("Đã hết thời gian giữ chỗ",
                 "Giao dịch chuyển khoản không còn hiệu lực. Vui lòng đặt lại chuyến bay.", "warning"));
         }
 
-        var payment = booking.ThanhToans
-            .FirstOrDefault(x => x.PhuongThuc == PhuongThucThanhToan.ChuyenKhoan
-                && x.TrangThai == TrangThaiThanhToan.ChoXuLy);
+        var payment = PendingTransfer(booking);
 
         if (payment is null)
         {
@@ -397,42 +419,37 @@ public class BookingController(
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
+        await transaction.CommitAsync(cancellationToken);
         return RedirectToAction(nameof(Transfer), new { pnr });
     }
 
     [HttpGet("/dat-ve/thanh-cong")]
     public async Task<IActionResult> Success(string? pnr, CancellationToken cancellationToken)
     {
-        DatVe? booking = null;
-        if (!string.IsNullOrWhiteSpace(pnr))
-        {
-            booking = await LoadBookingAsync(pnr, cancellationToken);
-        }
-        if (booking is null)
-        {
-            var bid = HttpContext.Session.GetInt32(KeyBookingId);
-            if (bid is not null)
-            {
-                booking = await dbContext.DatVes.AsNoTracking()
-                    .Include(x => x.KhachHang).Include(x => x.ThanhToans)
-                    .Include(x => x.Ves).ThenInclude(x => x.HanhKhach)
-                    .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
-                    .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
-                    .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.MayBay)
-                    .FirstOrDefaultAsync(x => x.Id == bid.Value, cancellationToken);
-            }
-        }
-
-        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking))
-        {
-            return NotFound();
-        }
+        var booking = !string.IsNullOrWhiteSpace(pnr)
+            ? await LoadBookingAsync(pnr, cancellationToken)
+            : await CurrentBookingAsync(cancellationToken);
+        if (booking is null || !CanAccessBooking(booking)) return NotFound();
         if (booking.TrangThai != TrangThaiDatVe.DaXacNhan)
         {
             return RedirectToAction(nameof(Transfer), new { pnr = booking.MaDatVe });
         }
 
-        return View(ToBookingViewModel(booking, await cauHinhHeThong.LayChinhSachAsync(cancellationToken)));
+        if (FlightDisruptionService.NeedsAttention(booking))
+            return View("Disrupted", booking.MaDatVe);
+
+        var delivery = await dbContext.EmailDeliveryJobs.AsNoTracking()
+            .Where(job => job.BookingId == booking.Id).OrderByDescending(job => job.CreatedAt)
+            .Select(job => new { job.Delivered, job.CompletedAt }).FirstOrDefaultAsync(cancellationToken);
+        if (delivery is not null)
+        {
+            ViewData["TicketDeliveryMessage"] = delivery.Delivered
+                ? "Vé điện tử đã được gửi qua kênh email của hệ thống."
+                : delivery.CompletedAt is null
+                    ? "Email vé đang chờ gửi. Bạn có thể tải PDF ngay."
+                    : "Email chưa gửi được. Bạn có thể gửi lại hoặc tải PDF.";
+        }
+        return View(JourneyBookingBuilder.UsesJourney(booking) ? "JourneySuccess" : "Success", ToBookingViewModel(booking, await cauHinhHeThong.LayChinhSachAsync(cancellationToken)));
     }
 
     [HttpGet("/dat-ve/het-cho")]
@@ -450,7 +467,7 @@ public class BookingController(
     private async Task<BookingViewModel?> BuildBookingModelAsync(
         int flightId,
         PassengerFormModel? passenger,
-        int baggageFee,
+        string baggageCode,
         string? seatCode,
         CancellationToken ct)
     {
@@ -462,7 +479,7 @@ public class BookingController(
 
         var chinhSach = await cauHinhHeThong.LayChinhSachAsync(ct);
         var offer = FlightMapping.ToOffer(dto,
-            changeFee: chinhSach.ChangeFee, refundFee: chinhSach.RefundFee);
+            changeFee: chinhSach.ChangeFee, refundFee: chinhSach.RefundFee, policy: chinhSach);
         passenger ??= new PassengerFormModel();
 
         SoDoGheDTO seatMap;
@@ -475,11 +492,15 @@ public class BookingController(
             return null;
         }
 
+        var baggage = BaggageCatalog.Find(baggageCode) ?? BaggageCatalog.Packages[0];
+        var ownHold = await CurrentBookingAsync(ct);
+        var heldSeat = ownHold is { TrangThai: TrangThaiDatVe.ChoThanhToan } && ownHold.HetHanGiuCho > DateTimeOffset.UtcNow
+            ? ownHold.Ves.FirstOrDefault(x => x.ChuyenBayId == flightId)?.SoGhe : null;
         var selected = string.IsNullOrWhiteSpace(seatCode)
             ? null
             : seatMap.Ghes.FirstOrDefault(x =>
                 string.Equals(x.SoGhe, seatCode, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(x.TrangThai, "Trong", StringComparison.OrdinalIgnoreCase));
+                && (string.Equals(x.TrangThai, "Trong", StringComparison.OrdinalIgnoreCase) || x.SoGhe == heldSeat));
 
         var seatFee = selected?.PhuThu ?? 0;
         var seatTypeName = selected?.TenLoaiGhe ?? "Chưa chọn chỗ";
@@ -500,7 +521,7 @@ public class BookingController(
                 BaseFare = dto.GiaCoBan,
                 Taxes = chinhSach.Tax,
                 ServiceFee = chinhSach.ServiceFee,
-                BaggageFee = baggageFee,
+                BaggageFee = baggage.Price,
                 BaggageLabel = "Hành lý ký gửi bổ sung",
                 SeatFee = seatFee,
                 SeatLabel = selected is null
@@ -509,11 +530,11 @@ public class BookingController(
             },
             Passenger = passenger,
             SeatCode = selected?.SoGhe ?? "Chưa chọn",
-            SeatPosition = selected is null ? string.Empty : SeatPositionFor(selected.SoGhe),
+            SeatPosition = selected is null ? string.Empty : SeatMapPresentation.PositionFor(selected.SoGhe),
             SeatTypeName = seatTypeName,
-            SeatRows = BuildSeatRows(seatMap, selected?.SoGhe),
-            ExtraBaggage = baggageFee > 0 ? $"+{Money.Vnd(baggageFee)}" : "Không",
-            BaggageText = baggageFee > 0 ? $"23 kg + mua thêm {Money.Vnd(baggageFee)}" : "23 kg",
+            SeatRows = SeatMapPresentation.Build(seatMap, selected?.SoGhe),
+            BaggageCode = baggage.Code, ExtraBaggage = baggage.Label,
+            BaggageText = $"{BaggageCatalog.IncludedCheckedKg + baggage.ExtraKg} kg",
             PaymentMethod = "Thẻ ngân hàng",
             PaymentDisplayText = "Thẻ ngân hàng",
             Pnr = "—",
@@ -523,187 +544,36 @@ public class BookingController(
         };
     }
 
-    private async Task<DatVe> CreateBookingAsync(
-        BookingViewModel model,
-        PassengerFormModel passenger,
-        string seatCode,
-        bool isTransfer,
-        string cardBrand,
-        string cardLast4,
-        CancellationToken ct)
+    private Task<int> ReleaseExpiredHoldsAsync(CancellationToken ct) => datVeBUS.HetHanCacDatVeAsync(ct);
+
+    private async Task<DatVe?> CurrentBookingAsync(CancellationToken ct)
     {
-        var flightDbId = int.TryParse(model.Flight.Id, out var parsedFlightId) ? parsedFlightId : 0;
-        if (flightDbId <= 0)
-        {
-            throw new InvalidOperationException("Chuyến bay đã chọn không hợp lệ.");
-        }
-
-        // Toàn bộ đặt chỗ + vé + thanh toán nằm trong một transaction: nếu ghế bị
-        // trùng hoặc ghi vé lỗi thì không còn bản ghi đặt chỗ treo lại.
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-
-        // Kiểm tra lại ngay trước khi ghi: ghế phải còn trống và đúng loại ghế đã chọn.
-        var seatMap = await FlightServices.ChuyenBay(dbContext).LaySoDoGheAsync(flightDbId, ct);
-        var seat = seatMap.Ghes.FirstOrDefault(x =>
-            string.Equals(x.SoGhe, seatCode, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(x.TrangThai, "Trong", StringComparison.OrdinalIgnoreCase));
-        if (seat is null)
-        {
-            throw new InvalidOperationException(
-                $"Ghế {seatCode} vừa được hành khách khác giữ. Vui lòng chọn ghế khác.");
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        var chinhSach = await cauHinhHeThong.LayChinhSachAsync(ct);
-        var email = string.IsNullOrWhiteSpace(passenger.Email) ? $"guest.{Guid.NewGuid():N}@example.local" : passenger.Email.Trim();
-        var phone = passenger.Phone?.Trim() ?? string.Empty;
-        var fullName = passenger.FullName;
-        if (string.IsNullOrWhiteSpace(fullName)) fullName = "Hành khách";
-
-        var kh = await dbContext.KhachHangs.FirstOrDefaultAsync(x => x.Email.ToLower() == email.ToLower(), ct);
-        if (kh is null)
-        {
-            kh = new KhachHang { HoTen = fullName, Email = email, SoDienThoai = phone, NgayTao = now };
-            dbContext.KhachHangs.Add(kh);
-            await dbContext.SaveChangesAsync(ct);
-        }
-
-        var identity = string.IsNullOrWhiteSpace(passenger.IdentityNumber)
-            ? null
-            : passenger.IdentityNumber.Trim();
-
-        // Số giấy tờ là duy nhất trong hệ thống: khách đặt chuyến mới sẽ dùng lại
-        // hồ sơ hành khách cũ thay vì tạo bản ghi trùng.
-        HanhKhach? hk = null;
-        if (identity is not null)
-        {
-            hk = await dbContext.HanhKhachs.FirstOrDefaultAsync(x => x.SoHoChieu == identity, ct);
-        }
-
-        if (hk is null)
-        {
-            hk = new HanhKhach
-            {
-                HoTen = fullName,
-                QuocTich = passenger.Nationality,
-                SoHoChieu = identity,
-                NgaySinh = FlightMapping.TryParseDate(passenger.DateOfBirth, out var dob) ? dob : null
-            };
-            dbContext.HanhKhachs.Add(hk);
-        }
-        else
-        {
-            hk.HoTen = fullName;
-            if (!string.IsNullOrWhiteSpace(passenger.Nationality)) hk.QuocTich = passenger.Nationality;
-            if (FlightMapping.TryParseDate(passenger.DateOfBirth, out var dob)) hk.NgaySinh = dob;
-        }
-
-        await dbContext.SaveChangesAsync(ct);
-
-        var pnr = GeneratePnr();
-        while (await dbContext.DatVes.AnyAsync(x => x.MaDatVe == pnr, ct)) pnr = GeneratePnr();
-
-        var datVe = new DatVe
-        {
-            MaDatVe = pnr,
-            KhachHangId = kh.Id,
-            NgayDat = now,
-            TrangThai = isTransfer ? TrangThaiDatVe.ChoThanhToan : TrangThaiDatVe.DaXacNhan,
-            TongTien = model.Price.Total,
-            DonViTienTe = "VND",
-            HetHanGiuCho = now.Add(chinhSach.HoldDuration),
-            NgayXacNhan = isTransfer ? null : now,
-            ThuePhi = model.Price.Taxes,
-            PhiDichVu = model.Price.ServiceFee,
-            PhiHanhLy = model.Price.BaggageFee,
-            EmailLienHe = email,
-            SoDienThoaiLienHe = phone,
-            GhiChu = isTransfer
-                ? "Thanh toán chuyển khoản VietQR"
-                : $"Thanh toán thẻ {cardBrand} •••• {cardLast4}"
-        };
-        dbContext.DatVes.Add(datVe);
-        await dbContext.SaveChangesAsync(ct);
-
-        dbContext.Ves.Add(new Ve
-        {
-            MaVe = isTransfer ? $"HOLD{now:yyMMddHHmmss}{Random.Shared.Next(100, 999)}" : GenerateTicketNumber(now),
-            ChuyenBayId = flightDbId,
-            DatVeId = datVe.Id,
-            HanhKhachId = hk.Id,
-            SoGhe = seat.SoGhe,
-            HangVe = model.Flight.FareName,
-            GiaVe = model.Price.BaseFare,
-            TrangThai = isTransfer ? TrangThaiVe.TamGiu : TrangThaiVe.DaPhatHanh,
-            NgayPhatHanh = isTransfer ? null : now,
-            HanhLyXachTayKg = 10,
-            HanhLyKyGuiKg = 23,
-            PhiDoi = chinhSach.ChangeFee,
-            PhiHoan = chinhSach.RefundFee
-        });
-        dbContext.ThanhToans.Add(new ThanhToan
-        {
-            DatVeId = datVe.Id,
-            SoTien = model.Price.Total,
-            DonViTienTe = "VND",
-            PhuongThuc = isTransfer ? PhuongThucThanhToan.ChuyenKhoan : PhuongThucThanhToan.TheNganHang,
-            NhaCungCap = isTransfer ? "VietQR" : $"{cardBrand} •••• {cardLast4}",
-            TrangThai = isTransfer ? TrangThaiThanhToan.ChoXuLy : TrangThaiThanhToan.ThanhCong,
-            MaGiaoDich = $"{(isTransfer ? "QR" : "TX")}{now:ddMMyyHHmmss}{Random.Shared.Next(100, 999)}",
-            NgayTao = now,
-            NgayHoanTat = isTransfer ? null : now
-        });
-        await dbContext.SaveChangesAsync(ct);
-
-        await transaction.CommitAsync(ct);
-        return datVe;
+        var id = HttpContext.Session.GetInt32(KeyBookingId);
+        return id.HasValue ? await BookingQuery().FirstOrDefaultAsync(x => x.Id == id.Value, ct) : null;
     }
 
-    /// <summary>Gửi vé điện tử và nuốt lỗi: luồng đặt vé không phụ thuộc vào dịch vụ email.</summary>
-    private async Task<KetQuaGuiVe?> GuiVeDienTuAsync(int datVeId, CancellationToken ct)
+    private IQueryable<DatVe> BookingQuery() => dbContext.DatVes.AsNoTracking().AsSplitQuery()
+        .Include(x => x.KhachHang).Include(x => x.ThanhToans).ThenInclude(x => x.HoanTiens).Include(x => x.LichSus)
+        .Include(x => x.BienDongs.Where(change => change.NgayXuLy == null))
+        .Include(x => x.Ves).ThenInclude(x => x.HanhKhach)
+        .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
+        .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
+        .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.MayBay);
+
+    private bool CanAccessBooking(DatVe booking)
     {
-        try
-        {
-            var ketQua = await guiVeDienTu.GuiAsync(
-                datVeId,
-                User.Identity?.IsAuthenticated == true ? User.DisplayName() : "Khách vãng lai",
-                cancellationToken: ct);
-            if (!ketQua.ThanhCong)
-            {
-                logger.LogWarning("Không gửi được vé điện tử cho đặt chỗ {DatVeId}: {Loi}",
-                    datVeId, ketQua.Loi);
-            }
-
-            return ketQua;
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Lỗi không mong đợi khi gửi vé điện tử cho đặt chỗ {DatVeId}.",
-                datVeId);
-            return null;
-        }
-    }
-
-    private async Task ReleaseExpiredHoldsAsync(CancellationToken ct)
-    {
-        var now = DateTimeOffset.UtcNow;
-        var expired = await dbContext.DatVes
-            .Include(x => x.Ves)
-            .Where(x => x.TrangThai == TrangThaiDatVe.ChoThanhToan && x.HetHanGiuCho <= now)
-            .ToListAsync(ct);
-
-        if (expired.Count == 0) return;
-
-        foreach (var booking in expired)
-        {
-            Expire(booking, now);
-        }
-
-        await dbContext.SaveChangesAsync(ct);
+        if (HttpContext.Session.GetInt32(KeyBookingId) == booking.Id) return true;
+        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.Manager)) return true;
+        if (User.KhachHangId() is int customerId && booking.KhachHangId == customerId) return true;
+        var email = User.FindFirstValue(ClaimTypes.Email)?.Trim();
+        return !string.IsNullOrWhiteSpace(email) && (string.Equals(email, booking.EmailLienHe, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(email, booking.KhachHang.Email, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task ExpireBookingAsync(string pnr, DateTimeOffset now, CancellationToken ct)
     {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        await BookingCheckoutService.LockAsync(dbContext, ct);
         var booking = await dbContext.DatVes
             .Include(x => x.Ves)
             .FirstOrDefaultAsync(x => x.MaDatVe == pnr, ct);
@@ -711,6 +581,7 @@ public class BookingController(
 
         Expire(booking, now);
         await dbContext.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private static void Expire(DatVe booking, DateTimeOffset now)
@@ -726,27 +597,30 @@ public class BookingController(
         }
     }
 
-    private async Task<DatVe?> LoadBookingAsync(string pnr, CancellationToken ct) =>
-        await dbContext.DatVes.AsNoTracking()
-            .Include(x => x.KhachHang).Include(x => x.ThanhToans).Include(x => x.LichSus)
-            .Include(x => x.Ves).ThenInclude(x => x.HanhKhach)
-            .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDi)
-            .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.TuyenBay).ThenInclude(x => x.SanBayDen)
-            .Include(x => x.Ves).ThenInclude(x => x.ChuyenBay).ThenInclude(x => x.MayBay)
-            .FirstOrDefaultAsync(x => x.MaDatVe == pnr, ct);
+    private async Task<DatVe?> LoadBookingAsync(string pnr, CancellationToken ct)
+    {
+        var booking = await BookingQuery().FirstOrDefaultAsync(x => x.MaDatVe == pnr.Trim().ToUpperInvariant(), ct);
+        Response.Headers.CacheControl = "no-store";
+        return booking is not null && CanAccessBooking(booking) ? booking : null;
+    }
 
     private static BookingViewModel ToBookingViewModel(DatVe booking, ChinhSachDatVe chinhSach)
     {
+        var journey = JourneyBookingBuilder.UsesJourney(booking) ? JourneyBookingBuilder.FromBooking(booking) : null;
         var ve = booking.Ves.OrderBy(x => x.Id).First();
         var f = ve.ChuyenBay;
         var dep = FlightMapping.ToVietnamTime(f.GioKhoiHanh);
         var arr = FlightMapping.ToVietnamTime(f.GioHaCanh);
-        var paid = booking.ThanhToans.FirstOrDefault(t => t.TrangThai == TrangThaiThanhToan.ThanhCong);
+        var paid = booking.ThanhToans.FirstOrDefault(t => t.TrangThai == TrangThaiThanhToan.ThanhCong
+            && !VnpayBookingService.IsRefundOnly(t));
         var seatCode = string.IsNullOrWhiteSpace(ve.SoGhe) ? "Tự động" : ve.SoGhe;
         var seatInfo = ResolveSeatInfo(seatCode, f.MayBay?.SoGhe ?? 0);
 
         return new BookingViewModel
         {
+            Journey = journey,
+            CanEditPromotion = booking.TrangThai == TrangThaiDatVe.ChoThanhToan
+                && booking.ThanhToans.All(x => x.TrangThai == TrangThaiThanhToan.ThatBai),
             Flight = new FlightOffer(f.Id.ToString(), FlightMapping.AirlineNameFor(f.SoHieu), f.SoHieu,
                 f.MayBay?.TenMayBay ?? "", string.IsNullOrWhiteSpace(ve.HangVe) ? "Phổ thông" : ve.HangVe,
                 new AirportInfo(f.TuyenBay.SanBayDi.MaSanBay, f.TuyenBay.SanBayDi.ThanhPho, f.TuyenBay.SanBayDi.TenSanBay),
@@ -759,7 +633,7 @@ public class BookingController(
                 DestinationCity = f.TuyenBay.SanBayDen.ThanhPho, DestinationCode = f.TuyenBay.SanBayDen.MaSanBay,
                 DepartDateText = dep.ToString("dd/MM/yyyy"), Passengers = 1, Cabin = "Phổ thông"
             },
-            Price = new PriceSummary
+            Price = journey?.Price ?? new PriceSummary
             {
                 Title = "Tổng tiền thanh toán",
                 BaseFare = ve.GiaVe,
@@ -767,31 +641,35 @@ public class BookingController(
                 ServiceFee = booking.PhiDichVu,
                 BaggageFee = booking.PhiHanhLy,
                 BaggageLabel = "Hành lý ký gửi bổ sung",
-                SeatFee = seatInfo.PhuThu,
+                Discount = booking.GiamGia, PromotionCode = booking.MaKhuyenMai,
+                SeatFee = Math.Max(0, booking.TongTien + booking.GiamGia - booking.Ves.Sum(x => x.GiaVe) - booking.ThuePhi - booking.PhiDichVu - booking.PhiHanhLy - booking.PhiDoiDaThu),
+                ChangeFeePaid = booking.PhiDoiDaThu,
                 SeatLabel = $"Chỗ ngồi · {seatInfo.Ten} ({seatCode})"
             },
             Passenger = new PassengerFormModel
             {
                 LastName = ve.HanhKhach.HoTen, FirstName = "",
-                Email = booking.KhachHang.Email, Phone = booking.KhachHang.SoDienThoai,
+                Email = booking.EmailLienHe ?? booking.KhachHang.Email, Phone = booking.SoDienThoaiLienHe ?? booking.KhachHang.SoDienThoai,
                 Nationality = ve.HanhKhach.QuocTich ?? "Việt Nam", IdentityNumber = ve.HanhKhach.SoHoChieu ?? ""
             },
             SeatCode = seatCode,
-            SeatPosition = SeatPositionFor(seatCode),
+            SeatPosition = SeatMapPresentation.PositionFor(seatCode),
             SeatTypeName = seatInfo.Ten,
-            BaggageText = booking.PhiHanhLy > 0
-                ? $"{ve.HanhLyKyGuiKg} kg + mua thêm {Money.Vnd(booking.PhiHanhLy)}"
-                : $"{ve.HanhLyKyGuiKg} kg",
+            BaggageCode = BaggageCatalog.FromPrice(booking.PhiHanhLy).Code, BaggageText = $"{ve.HanhLyKyGuiKg} kg",
             PaymentMethod = paid?.PhuongThuc.ToString() ?? "Thẻ ngân hàng",
             PaymentDisplayText = paid is null
                 ? "Chưa thanh toán"
                 : paid.PhuongThuc switch
                 {
                     PhuongThucThanhToan.ChuyenKhoan => "Chuyển khoản ngân hàng · VietQR",
+                    PhuongThucThanhToan.TheNganHang when paid.NhaCungCap == VnpayOptions.Provider => VnpayOptions.Provider,
                     PhuongThucThanhToan.TheNganHang => $"Thẻ {paid.NhaCungCap}",
                     _ => paid.PhuongThuc.ToString()
                 },
             Pnr = booking.MaDatVe,
+            HoldUntil = booking.HetHanGiuCho,
+            HoldUntilText = FlightMapping.ToVietnamTime(booking.HetHanGiuCho).ToString("HH:mm 'ngày' dd/MM/yyyy"),
+            HoldRemainingText = $"Còn {Math.Max(0, (int)Math.Ceiling((booking.HetHanGiuCho - DateTimeOffset.UtcNow).TotalMinutes))} phút",
             TicketNumber = ve.MaVe,
             TransactionCode = paid?.MaGiaoDich ?? "—",
             CreatedAtText = FlightMapping.ToVietnamTime(booking.NgayDat).ToString("HH:mm 'ngày' dd/MM/yyyy"),
@@ -804,11 +682,74 @@ public class BookingController(
         };
     }
 
+    private int? RegisteredCustomerId() => User.HasClaim(AccountLinks.UsernameAccountClaim, "true")
+        ? User.KhachHangId() : null;
+
     private PassengerFormModel? LoadPassengerFromSession()
     {
         var json = HttpContext.Session.GetString(KeyPassenger);
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JsonSerializer.Deserialize<PassengerFormModel>(json); } catch { return null; }
+    }
+
+    private JourneySelection? LoadJourney()
+    {
+        var json = HttpContext.Session.GetString(BookingSession.Journey);
+        return json is null ? null : JsonSerializer.Deserialize<JourneySelection>(json);
+    }
+
+    private JourneyBookingForm? LoadJourneyForm()
+    {
+        var json = HttpContext.Session.GetString(BookingSession.JourneyForm);
+        return json is null ? null : JsonSerializer.Deserialize<JourneyBookingForm>(json);
+    }
+
+    private async Task<IActionResult> SubmitJourneyAsync(JourneySelection selection, CancellationToken ct)
+    {
+        var form = new JourneyBookingForm();
+        await TryUpdateModelAsync(form, "");
+        JourneyValidation.Normalize(form);
+        var flights = await journeys.FlightsAsync(selection, ct);
+        var errors = JourneyValidation.Validate(selection, form, flights, DateTimeOffset.UtcNow);
+        HttpContext.Session.SetString(BookingSession.JourneyForm, JsonSerializer.Serialize(form));
+        var model = await journeys.BuildAsync(selection, form, HttpContext.Session.GetInt32(KeyBookingId), ct);
+        if (model is null) return Redirect("/chuyen-bay");
+        model.Errors = errors;
+        if (errors.Count > 0) return View("JourneyPassengers", model);
+        try
+        {
+            var hold = await checkoutService.HoldJourneyAsync(selection, form, HttpContext.Session.GetInt32(KeyBookingId), ct, RegisteredCustomerId());
+            HttpContext.Session.SetInt32(KeyBookingId, hold.Id);
+            return RedirectToAction(nameof(Checkout));
+        }
+        catch (BookingValidationException e) { model.Errors[e.Field] = e.Message; }
+        catch (DbUpdateException e) when (IsDuplicateSeat(e) || IsDuplicatePassengerTicket(e))
+        { model.Errors["journey"] = "Ghế hoặc hành khách vừa được đặt ở phiên khác. Vui lòng chọn lại."; }
+        return View("JourneyPassengers", model);
+    }
+
+    private static ThanhToan? PendingTransfer(DatVe booking) => booking.ThanhToans.FirstOrDefault(x =>
+        x.NhaCungCap == VietQr.Provider && x.PhuongThuc == PhuongThucThanhToan.ChuyenKhoan
+        && x.TrangThai == TrangThaiThanhToan.ChoXuLy);
+
+    private static string? ReadDemoCard(IFormCollection form, BookingViewModel model, out string brand, out string last4)
+    {
+        if (!form.TryGetValue("demoCard", out var option))
+            return ValidateCard(form, out brand, out last4);
+
+        switch (option.ToString())
+        {
+            case "visa":
+                (brand, last4) = ("Visa", "4242");
+                return null;
+            case "mastercard":
+                model.DemoCard = "mastercard";
+                (brand, last4) = ("Mastercard", "4444");
+                return null;
+            default:
+                (brand, last4) = ("Visa", "4242");
+                return "Chọn một thẻ mẫu được cung cấp trong danh sách.";
+        }
     }
 
     private static string? ValidateCard(IFormCollection form, out string brand, out string last4)
@@ -820,9 +761,9 @@ public class BookingController(
             : "Thẻ ngân hàng";
         last4 = number.Length >= 4 ? number[^4..] : string.Empty;
 
-        if (number.Length is < 13 or > 19)
+        if (number is not ("4242424242424242" or "5555555555554444"))
         {
-            return "Số thẻ chưa hợp lệ. Vui lòng nhập 13–19 chữ số in trên thẻ.";
+            return "Thanh toán mô phỏng chỉ nhận thẻ thử 4242 4242 4242 4242 hoặc 5555 5555 5555 4444.";
         }
 
         if (string.IsNullOrWhiteSpace(form["cardHolder"].ToString()))
@@ -841,6 +782,7 @@ public class BookingController(
         }
 
         if (year < 100) year += 2000;
+        if (year is < 2000 or > 9998) return "Năm hết hạn không hợp lệ.";
         var expiryEnd = new DateTime(year, month, 1).AddMonths(1);
         if (expiryEnd <= DateTime.UtcNow.AddHours(7))
         {
@@ -857,101 +799,22 @@ public class BookingController(
     }
 
     private static bool IsDuplicateSeat(DbUpdateException exception) =>
-        DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_SoGhe");
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_Ves_ChuyenBayId_SoGhe"
+        };
 
     private static bool IsDuplicatePassengerTicket(DbUpdateException exception) =>
-        DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_HanhKhachId");
-
-    /// <summary>
-    /// Tìm vé còn hiệu lực (đang giữ chỗ hoặc đã phát hành) của hành khách trên chuyến bay.
-    /// </summary>
-    private async Task<Ve?> FindActiveTicketAsync(
-        int flightId,
-        string? identityNumber,
-        CancellationToken ct)
-    {
-        var document = identityNumber?.Trim();
-        if (string.IsNullOrWhiteSpace(document)) return null;
-
-        return await dbContext.Ves.AsNoTracking()
-            .Include(x => x.DatVe)
-            .Where(x => x.ChuyenBayId == flightId
-                && x.HanhKhach.SoHoChieu == document
-                && (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh))
-            .OrderByDescending(x => x.Id)
-            .FirstOrDefaultAsync(ct);
-    }
-
-    private static bool IsRepeatSubmission(Ve ticket, string seatCode) =>
-        ticket.TrangThai == TrangThaiVe.DaPhatHanh
-        && ticket.DatVe.TrangThai == TrangThaiDatVe.DaXacNhan
-        && string.Equals(ticket.SoGhe, seatCode, StringComparison.OrdinalIgnoreCase)
-        && ticket.DatVe.NgayDat >= DateTimeOffset.UtcNow.AddMinutes(-15);
-
-    private static string DuplicatePassengerMessage(string fullName, string pnr)
-    {
-        var name = string.IsNullOrWhiteSpace(fullName) ? "Hành khách này" : fullName.Trim();
-        return $"{name} đã có vé cho chuyến bay đang chọn (mã đặt chỗ {pnr}). " +
-               "Mỗi hành khách chỉ được giữ một vé trên cùng một chuyến bay. " +
-               "Vui lòng chọn chuyến bay khác hoặc kiểm tra lại mục Vé của tôi.";
-    }
-
-    private static IReadOnlyList<SeatRow> BuildSeatRows(SoDoGheDTO seatMap, string? selectedSeat)
-    {
-        var rows = new List<SeatRow>();
-        foreach (var group in seatMap.Ghes
-                     .GroupBy(x => ParseRow(x.SoGhe))
-                     .Where(x => x.Key > 0)
-                     .OrderBy(x => x.Key))
+        exception.InnerException is PostgresException
         {
-            var cells = group
-                .OrderBy(x => x.SoGhe[^1])
-                .Select(seat =>
-                {
-                    var state = string.Equals(seat.SoGhe, selectedSeat, StringComparison.OrdinalIgnoreCase)
-                        ? SeatState.Selected
-                        : string.Equals(seat.TrangThai, "Trong", StringComparison.OrdinalIgnoreCase)
-                            ? SeatState.Free
-                            : SeatState.Taken;
-
-                    return new SeatCell(
-                        seat.SoGhe[^1].ToString(),
-                        state,
-                        seat.SoGhe,
-                        seat.LoaiGhe,
-                        seat.TenLoaiGhe,
-                        seat.PhuThu,
-                        SeatPositionFor(seat.SoGhe));
-                })
-                .ToArray();
-
-            rows.Add(new SeatRow(group.Key.ToString(), cells));
-        }
-
-        return rows;
-    }
-
-    private static int ParseRow(string seatCode)
-    {
-        var digits = new string(seatCode.TakeWhile(char.IsDigit).ToArray());
-        return int.TryParse(digits, out var row) ? row : 0;
-    }
-
-    private static string SeatPositionFor(string seatCode)
-    {
-        if (string.IsNullOrWhiteSpace(seatCode)) return string.Empty;
-        return char.ToUpperInvariant(seatCode[^1]) switch
-        {
-            'A' or 'F' => "Cạnh cửa sổ",
-            'C' or 'D' => "Cạnh lối đi",
-            'B' or 'E' => "Ở giữa",
-            _ => string.Empty
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_Ves_ChuyenBayId_HanhKhachId"
         };
-    }
 
     private static (string Ma, string Ten, decimal PhuThu) ResolveSeatInfo(string seatCode, int aircraftSeats)
     {
-        var row = ParseRow(seatCode);
+        var row = SeatMapPresentation.RowNumber(seatCode);
         if (row <= 0 || aircraftSeats <= 0)
         {
             return ("TieuChuan", "Ghế tiêu chuẩn", 0m);
@@ -959,15 +822,6 @@ public class BookingController(
 
         var rowCount = (int)Math.Ceiling(aircraftSeats / (double)SeatsPerRow);
         return ChuyenBayBUS.PhanLoaiGhe(row, rowCount);
-    }
-
-    private static string GenerateTicketNumber(DateTimeOffset now) =>
-        $"738{now:yyMMddHHmm}{Random.Shared.Next(10, 99)}";
-
-    private static string GeneratePnr()
-    {
-        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        return new string(Enumerable.Range(0, 6).Select(_ => chars[Random.Shared.Next(chars.Length)]).ToArray());
     }
 
     private static SoldOutViewModel Unavailable(string title, string text) => new()

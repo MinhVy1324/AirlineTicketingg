@@ -4,6 +4,7 @@ using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.DTO;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace AirlineTicketing.BUS;
 
@@ -46,7 +47,7 @@ public sealed class DatVeBUS(
                 if (group.Select(x => ChuanHoaGhe(x.SoGhe)).Distinct(StringComparer.OrdinalIgnoreCase).Count() != group.Count())
                     throw new NgoaiLeNghiepVu("TRUNG_GHE_TRONG_YEU_CAU", "Một ghế không thể cấp cho hai hành khách.");
                 var active = await dbContext.Ves.CountAsync(x => x.ChuyenBayId == group.Key &&
-                    (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh), cancellationToken);
+                    x.SoGhe != "" && x.SoGhe != "" && (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh), cancellationToken);
                 if (active + group.Count() > flight.MayBay.SoGhe)
                     throw new NgoaiLeNghiepVu("CHUYEN_BAY_HET_CHO", "Chuyến bay không còn đủ chỗ.");
             }
@@ -276,5 +277,9 @@ public sealed class DatVeBUS(
     private static string ChuanHoaGhe(string value) => value.Trim().ToUpperInvariant();
     private static string ChuanHoaEmail(string value) => value.Trim().ToLowerInvariant();
     private static bool LaLoiTrungKhoa(DbUpdateException exception) =>
-        DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_SoGhe");
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_Ves_ChuyenBayId_SoGhe"
+        };
 }

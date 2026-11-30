@@ -1,3 +1,4 @@
+using AirlineTicketing.BUS;
 using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -8,20 +9,23 @@ public static class DbSeeder
 {
     private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
 
-    public static async Task SeedAsync(AppDbContext db, CancellationToken ct = default)
+    public static async Task SeedAsync(AppDbContext db, DateTimeOffset now, CancellationToken ct = default)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await BookingCheckoutService.LockAsync(db, ct);
         if (!await db.TaiKhoans.AnyAsync(ct))
-        {
             await SeedDemoDataAsync(db, ct);
-        }
+        await AddMissingFlightsAsync(db, now, ct);
+        await transaction.CommitAsync(ct);
+    }
 
-        // Bảo đảm tài khoản khách hàng được liên kết với hồ sơ KhachHang cùng email.
-        await EnsureCustomerAccountLinksAsync(db, ct);
-
-        // Lịch bay mẫu được bảo đảm cho mọi ngày trong tháng 11 và 12, kể cả khi
-        // database đã có dữ liệu seed từ trước. Hàm này idempotent: chỉ thêm
-        // những ngày/tuyến còn thiếu nên chạy lại nhiều lần không bị trùng.
-        await EnsureFlightScheduleAsync(db, ct);
+    public static async Task<int> RefreshFlightScheduleAsync(AppDbContext db, DateTimeOffset now, CancellationToken ct = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await BookingCheckoutService.LockAsync(db, ct);
+        var added = await AddMissingFlightsAsync(db, now, ct);
+        await transaction.CommitAsync(ct);
+        return added;
     }
 
     private static async Task SeedDemoDataAsync(AppDbContext db, CancellationToken ct)
@@ -383,202 +387,96 @@ public static class DbSeeder
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>
-    /// Liên kết tự động các tài khoản khách hàng chưa có KhachHangId với hồ sơ KhachHang trùng email.
-    /// </summary>
-    private static async Task EnsureCustomerAccountLinksAsync(AppDbContext db, CancellationToken ct)
+    private static async Task<int> AddMissingFlightsAsync(AppDbContext db, DateTimeOffset now, CancellationToken ct)
     {
-        var unlinked = await db.TaiKhoans
-            .Where(t => t.VaiTro == VaiTro.KhachHang && t.KhachHangId == null)
-            .ToListAsync(ct);
-
-        if (unlinked.Count == 0)
-        {
-            return;
-        }
-
-        var customersByEmail = (await db.KhachHangs.AsNoTracking().ToListAsync(ct))
-            .GroupBy(k => k.Email.Trim().ToLowerInvariant())
-            .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Id).First().Id);
-
-        var changed = false;
-        foreach (var acc in unlinked)
-        {
-            var key = acc.Email.Trim().ToLowerInvariant();
-            if (customersByEmail.TryGetValue(key, out var khachHangId))
-            {
-                acc.KhachHangId = khachHangId;
-                changed = true;
-            }
-        }
-
-        if (changed)
-        {
-            await db.SaveChangesAsync(ct);
-        }
-    }
-
-    /// <summary>
-    /// Bảo đảm mỗi tuyến đang khai thác có chuyến bay vào mọi ngày của tháng 11
-    /// và tháng 12 (năm hiện tại). Ngày/tuyến đã có chuyến sẽ được bỏ qua, nên
-    /// hàm có thể chạy lặp lại sau mỗi lần migrate mà không sinh dữ liệu trùng.
-    /// </summary>
-    private static async Task EnsureFlightScheduleAsync(AppDbContext db, CancellationToken ct)
-    {
-        var year = DateTimeOffset.UtcNow.ToOffset(Vn).Year;
-        var firstDay = new DateTimeOffset(year, 11, 1, 0, 0, 0, Vn);
-        var lastDay = new DateTimeOffset(year, 12, 31, 0, 0, 0, Vn);
-        var windowStart = firstDay.ToUniversalTime();
-        var windowEnd = lastDay.AddDays(1).ToUniversalTime();
-
-        var routes = await db.TuyenBays
-            .AsNoTracking()
-            .Where(r => r.DangKhaiThac)
+        var firstDay = new DateTimeOffset(now.ToOffset(Vn).Date, Vn);
+        var end = firstDay.AddDays(45);
+        var routes = await db.TuyenBays.AsNoTracking()
+            .Where(r => r.DangKhaiThac && r.SanBayDi.DangHoatDong && r.SanBayDen.DangHoatDong)
             .OrderBy(r => r.Id)
-            .Select(r => new
+            .Select(r => new DemoRoute(r.Id, r.ThoiLuongDuKienPhut ?? 95, r.SanBayDi.MaSanBay, r.SanBayDen.MaSanBay))
+            .ToArrayAsync(ct);
+        var airlines = await db.HangHangKhongS.AsNoTracking().Where(h => h.DangHoatDong)
+            .OrderBy(h => h.Id).ToArrayAsync(ct);
+        var aircraft = await db.MayBays.AsNoTracking().Where(m => m.DangHoatDong && m.SoGhe > 1)
+            .OrderBy(m => m.Id).ToArrayAsync(ct);
+        if (routes.Length == 0 || airlines.Length == 0 || aircraft.Length == 0)
+            return 0;
+
+        var existing = await db.ChuyenBays.AsNoTracking()
+            .Where(c => c.GioHaCanh > firstDay.ToUniversalTime() && c.GioKhoiHanh < end.AddDays(1).ToUniversalTime())
+            .ToListAsync(ct);
+        // Ngày đã có lịch được giữ nguyên kể cả khi nhân viên hủy hết chuyến trong ngày.
+        var covered = existing.Select(c => (c.TuyenBayId, c.GioKhoiHanh.ToOffset(Vn).Date)).ToHashSet();
+        var flightNumbers = existing.Select(c => (c.SoHieu, c.GioKhoiHanh)).ToHashSet();
+        var occupied = aircraft.ToDictionary(plane => plane.Id, plane => existing.Where(c => c.MayBayId == plane.Id
+            && c.TrangThai != TrangThaiChuyenBay.BiHuy).Select(c => (Start: c.GioKhoiHanh, End: c.GioHaCanh)).ToList());
+        var flights = new List<ChuyenBay>();
+        var slots = new[] { new TimeOnly(6, 0), new TimeOnly(8, 30), new TimeOnly(11, 0),
+            new TimeOnly(14, 15), new TimeOnly(17, 40), new TimeOnly(20, 10) };
+
+        for (var day = firstDay; day < end; day = day.AddDays(1))
+        {
+            // Xếp một chuyến cho mỗi tuyến trước khi xếp thêm chuyến cùng ngày.
+            for (var round = 0; round < 4; round++)
             {
-                r.Id,
-                r.ThoiLuongDuKienPhut,
-                Di = r.SanBayDi.MaSanBay,
-                Den = r.SanBayDen.MaSanBay
-            })
-            .ToListAsync(ct);
-        if (routes.Count == 0)
-        {
-            return;
-        }
-
-        var airlines = await db.HangHangKhongS
-            .AsNoTracking()
-            .Where(h => h.DangHoatDong)
-            .OrderBy(h => h.Id)
-            .ToListAsync(ct);
-        var aircraft = await db.MayBays
-            .AsNoTracking()
-            .Where(m => m.DangHoatDong)
-            .OrderBy(m => m.Id)
-            .ToListAsync(ct);
-        if (airlines.Count == 0 || aircraft.Count == 0)
-        {
-            return;
-        }
-
-        // Những ngày đã có ít nhất một chuyến trên tuyến thì giữ nguyên.
-        var covered = (await db.ChuyenBays
-                .AsNoTracking()
-                .Where(c => c.GioKhoiHanh >= windowStart && c.GioKhoiHanh < windowEnd)
-                .Select(c => new { c.TuyenBayId, c.GioKhoiHanh })
-                .ToListAsync(ct))
-            .Select(x => (x.TuyenBayId, DateOnly.FromDateTime(x.GioKhoiHanh.ToOffset(Vn).DateTime)))
-            .ToHashSet();
-
-        var timeSlots = new[] { (h: 6, m: 0), (h: 8, m: 30), (h: 11, m: 0), (h: 14, m: 15), (h: 17, m: 40), (h: 20, m: 10) };
-        var now = DateTimeOffset.UtcNow;
-        var newFlights = new List<ChuyenBay>();
-        var routeIdx = 0;
-
-        foreach (var route in routes)
-        {
-            var duration = route.ThoiLuongDuKienPhut ?? 95;
-            // Cùng cách phân loại giá/thời lượng với dữ liệu seed ban đầu.
-            var basePrice = duration <= 90 ? 950_000m : duration <= 110 ? 1_350_000m : 1_650_000m;
-            var trunkRoute = (route.Di is "SGN" or "HAN" or "DAD") && (route.Den is "SGN" or "HAN" or "DAD");
-            var slotsPerDay = trunkRoute ? 4 : 2;
-            var dayIdx = 0;
-
-            for (var day = firstDay; day <= lastDay; day = day.AddDays(1), dayIdx++)
-            {
-                if (covered.Contains((route.Id, DateOnly.FromDateTime(day.DateTime))))
+                for (var i = 0; i < routes.Length; i++)
                 {
-                    continue;
-                }
+                    var route = routes[i];
+                    if (covered.Contains((route.Id, day.Date)) || (round >= 2 && !route.IsMajor))
+                        continue;
 
-                for (var s = 0; s < slotsPerDay; s++)
-                {
-                    var slot = timeSlots[(routeIdx + s) % timeSlots.Length];
-                    var departureVn = day.AddHours(slot.h).AddMinutes(slot.m);
-                    var departure = departureVn.ToUniversalTime();
-                    var arrival = departure.AddMinutes(duration + (s % 2 == 0 ? 0 : 10));
-
-                    var airline = airlines[(routeIdx + s + dayIdx) % airlines.Count];
-                    var plane = aircraft[(routeIdx * 2 + s) % aircraft.Count];
-                    var price = basePrice + (s % 3) * 150_000m + (dayIdx % 5) * 50_000m + (routeIdx % 4) * 25_000m;
-
-                    newFlights.Add(new ChuyenBay
+                    var price = (route.Duration <= 90 ? 950_000m : route.Duration <= 110 ? 1_350_000m : 1_650_000m)
+                        + round * 150_000m + day.DayOfYear % 5 * 50_000m + i % 4 * 25_000m;
+                    var airline = airlines[(i + round + day.DayOfYear) % airlines.Length];
+                    var code = $"{airline.MaHang}{7000L + route.Id * 4L + round}";
+                    for (var offset = 0; offset < slots.Length; offset++)
                     {
-                        // Số hiệu nằm trong dải 5xxx, không trùng dải 1xxx-2xxx của seed ban đầu.
-                        SoHieu = $"{airline.MaHang}{5000 + routeIdx * 12 + s}",
-                        TuyenBayId = route.Id,
-                        MayBayId = plane.Id,
-                        HangHangKhongId = airline.Id,
-                        GioKhoiHanh = departure,
-                        GioHaCanh = arrival,
-                        GiaCoBan = price,
-                        TrangThai = departure < now.AddHours(-3) ? TrangThaiChuyenBay.HoanTat
-                            : departure < now ? TrangThaiChuyenBay.DangBay
-                            : TrangThaiChuyenBay.DuKien
-                    });
+                        var slot = slots[(i + round + offset) % slots.Length];
+                        var departure = day.Add(slot.ToTimeSpan()).ToUniversalTime();
+                        var arrival = departure.AddMinutes(route.Duration);
+                        if (departure <= now || flightNumbers.Contains((code, departure)))
+                            continue;
+
+                        var plane = aircraft.Skip((i + round) % aircraft.Length).Concat(aircraft.Take((i + round) % aircraft.Length))
+                            .FirstOrDefault(p => !occupied[p.Id].Any(f => f.Start < arrival && departure < f.End));
+                        if (plane is null)
+                            continue;
+
+                        var flight = new ChuyenBay
+                        {
+                            SoHieu = code, TuyenBayId = route.Id, MayBayId = plane.Id, HangHangKhongId = airline.Id,
+                            GioKhoiHanh = departure, GioHaCanh = arrival, GiaCoBan = price, TrangThai = TrangThaiChuyenBay.DuKien
+                        };
+                        var economy = Math.Clamp(plane.SoGhe - 16, 1, plane.SoGhe - 1);
+                        flight.HangVes.Add(DemoFare("ECO", "Phổ thông Tiết kiệm", price, economy, 7, 0, 360_000m, 500_000m));
+                        flight.HangVes.Add(DemoFare("STD", "Phổ thông Tiêu chuẩn", price + 300_000m, plane.SoGhe - economy, 10, 23, 200_000m, 350_000m));
+                        flights.Add(flight);
+                        occupied[plane.Id].Add((departure, arrival));
+                        flightNumbers.Add((code, departure));
+                        break;
+                    }
                 }
             }
-
-            routeIdx++;
         }
 
-        if (newFlights.Count == 0)
-        {
-            return;
-        }
-
-        db.ChuyenBays.AddRange(newFlights);
+        if (flights.Count == 0) return 0;
+        db.ChuyenBays.AddRange(flights);
         await db.SaveChangesAsync(ct);
-
-        // Mỗi chuyến có hai hạng vé giống seed ban đầu để luồng đặt vé hoạt động.
-        var planes = aircraft.ToDictionary(x => x.Id, x => x.SoGhe);
-        var fareClasses = new List<HangVe>(newFlights.Count * 2);
-        for (var i = 0; i < newFlights.Count; i++)
-        {
-            var flight = newFlights[i];
-            var capacity = planes.TryGetValue(flight.MayBayId, out var seats) ? seats : 180;
-            var economySeats = Math.Max(20, capacity - 16);
-            var businessSeats = Math.Min(16, Math.Max(4, capacity - economySeats));
-            var economySold = (int)(economySeats * ((i * 7) % 30) / 100.0);
-            var businessSold = i % 4 == 0 ? Math.Min(businessSeats, 2) : 0;
-
-            fareClasses.Add(new HangVe
-            {
-                ChuyenBayId = flight.Id,
-                MaHang = "ECO",
-                TenHang = "Phổ thông Tiết kiệm",
-                NhomHang = "Phổ thông",
-                GiaCoBan = flight.GiaCoBan,
-                SoGhe = economySeats,
-                SoGheDaBan = economySold,
-                HanhLyXachTayKg = 7,
-                HanhLyKyGuiKg = 0,
-                PhiDoi = 360_000m,
-                PhiHoan = 500_000m,
-                DangMoBan = true
-            });
-            fareClasses.Add(new HangVe
-            {
-                ChuyenBayId = flight.Id,
-                MaHang = "STD",
-                TenHang = "Phổ thông Tiêu chuẩn",
-                NhomHang = "Phổ thông",
-                GiaCoBan = flight.GiaCoBan + 300_000m,
-                SoGhe = businessSeats,
-                SoGheDaBan = businessSold,
-                HanhLyXachTayKg = 10,
-                HanhLyKyGuiKg = 23,
-                PhiDoi = 200_000m,
-                PhiHoan = 350_000m,
-                DangMoBan = true
-            });
-        }
-
-        db.HangVes.AddRange(fareClasses);
-        await db.SaveChangesAsync(ct);
+        return flights.Count;
     }
+
+    private sealed record DemoRoute(int Id, int Duration, string Origin, string Destination)
+    {
+        public bool IsMajor => (Origin is "SGN" or "HAN" or "DAD") && (Destination is "SGN" or "HAN" or "DAD");
+    }
+
+    private static HangVe DemoFare(string code, string name, decimal price, int seats, int cabin, int checkedBaggage,
+        decimal change, decimal refund) => new()
+        {
+            MaHang = code, TenHang = name, NhomHang = "Phổ thông", GiaCoBan = price, SoGhe = seats,
+            HanhLyXachTayKg = cabin, HanhLyKyGuiKg = checkedBaggage, PhiDoi = change, PhiHoan = refund, DangMoBan = true
+        };
 
     private static SanBay A(string ma, string ten, string tp, string qg) => new()
         { MaSanBay = ma, TenSanBay = ten, ThanhPho = tp, QuocGia = qg };

@@ -149,7 +149,7 @@ public static class VeEmailContent
             .AppendLine("Hành khách:");
         foreach (var ve in booking.Ves.OrderBy(x => x.Id))
         {
-            text.AppendLine($"- {ve.HanhKhach?.HoTen} · ghế {ve.SoGhe} · vé {ve.MaVe}");
+            text.AppendLine($"- {JourneyTicketText.Flight(ve)} · {JourneyTicketText.Person(ve)} · {JourneyTicketText.Seat(booking, ve)} · {JourneyBookingBuilder.CabinOf(ve.HangVe).Name} · vé {ve.MaVe}");
         }
         text.AppendLine()
             .AppendLine($"Tổng đã thanh toán: {Money.Vnd(booking.TongTien)}")
@@ -185,9 +185,9 @@ public static class VeEmailContent
         foreach (var ve in booking.Ves.OrderBy(x => x.Id))
         {
             html.Append("<tr style=\"font-size:12px;border-top:1px solid ").Append(MauVien).Append(";\">")
-                .Append("<td style=\"padding:8px 10px;font-weight:600;\">").Append(H(ve.HanhKhach?.HoTen ?? "—"))
-                .Append("</td><td style=\"padding:8px 10px;\">").Append(H(ve.SoGhe ?? "—"))
-                .Append("</td><td style=\"padding:8px 10px;\">").Append(H(ve.HangVe ?? "—"))
+                .Append("<td style=\"padding:8px 10px;font-weight:600;\">").Append(H(JourneyTicketText.Person(ve))).Append("<br>").Append(H(JourneyTicketText.Flight(ve)))
+                .Append("</td><td style=\"padding:8px 10px;\">").Append(H(JourneyTicketText.Seat(booking, ve)))
+                .Append("</td><td style=\"padding:8px 10px;\">").Append(H(JourneyBookingBuilder.CabinOf(ve.HangVe).Name))
                 .Append("</td><td style=\"padding:8px 10px;color:").Append(MauNavy).Append(";\">")
                 .Append(H(ve.MaVe)).Append("</td></tr>");
         }
