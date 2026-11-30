@@ -4,7 +4,6 @@ using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.DTO;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace AirlineTicketing.BUS;
 
@@ -99,11 +98,8 @@ public sealed class VeBUS(AppDbContext dbContext, TimeProvider timeProvider, Dat
             await transaction.CommitAsync(cancellationToken);
             return DatVeMapper.ToDto(ticket);
         }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_Ves_ChuyenBayId_SoGhe"
-        })
+        catch (DbUpdateException exception) when (
+            DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_SoGhe"))
         {
             await transaction.RollbackAsync(cancellationToken);
             throw new GheKhongConException(request.SoGheMoi);

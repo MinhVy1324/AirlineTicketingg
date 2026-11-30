@@ -48,6 +48,17 @@
                         <span>@item.Label</span>
                     </a>
                 }
+                @if (User.IsInRole(AppRoles.Admin))
+                {
+                    <a class="admin-nav__item" href="/admin">
+                        <span class="admin-nav__icon">@Html.Icon("shield-check", 18)</span>
+                        <span>Khu vực Admin</span>
+                    </a>
+                }
+                <a class="admin-nav__item" href="/">
+                    <span class="admin-nav__icon">@Html.Icon("plane", 18)</span>
+                    <span>Trang khách hàng</span>
+                </a>
             </nav>
 
             <div class="admin-side__scope" role="note">
@@ -89,7 +100,7 @@
                     <span class="admin-avatar">@User.Initials()</span>
                     <span class="admin-topbar__name">
                         <strong>@User.DisplayName()</strong>
-                        <span>Quản lý vận hành</span>
+                        <span>@AppRoles.DisplayNameFor(User.FindFirstValue(ClaimTypes.Role))</span>
                     </span>
                     <a class="av-link av-link--sm" href="/dang-xuat">Đăng xuất</a>
                 </div>

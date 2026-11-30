@@ -1,6 +1,10 @@
 @{
     var nav = ViewData["Nav"] as string ?? "lookup";
     string Active(string key) => nav == key ? "is-active" : string.Empty;
+    var isAuth = User.Identity?.IsAuthenticated == true;
+    var isAdmin = isAuth && User.IsInRole(AppRoles.Admin);
+    var isStaff = isAuth && (isAdmin || User.IsInRole(AppRoles.Manager));
+    var userHome = isAuth ? AppRoles.HomePathFor(User.FindFirstValue(ClaimTypes.Role)) : "/dang-nhap";
 }
 <header class="av-nav">
     <div class="av-container av-nav__inner">
@@ -12,18 +16,29 @@
         <nav class="av-nav__menu" aria-label="Điều hướng chính">
             <a class="av-nav__link @Active("book")" href="/" aria-current="@(nav == "book" ? "page" : null)">Đặt vé</a>
             <a class="av-nav__link @Active("lookup")" href="/tra-cuu" aria-current="@(nav == "lookup" ? "page" : null)">Tra cứu đặt chỗ</a>
-            <a class="av-nav__link @Active("offers")" href="/#uu-dai">Ưu đãi</a>
-            <a class="av-nav__link @Active("help")" href="/#tro-giup">Trợ giúp</a>
+            @if (isAuth && !isStaff)
+            {
+                <a class="av-nav__link @Active("tickets")" href="/ve-cua-toi">Vé của tôi</a>
+            }
+            @if (isStaff)
+            {
+                <a class="av-nav__link" href="/quan-ly">Vận hành</a>
+            }
+            @if (isAdmin)
+            {
+                <a class="av-nav__link" href="/admin">Quản trị</a>
+            }
         </nav>
 
         <div class="av-nav__aside">
-            @if (User.Identity?.IsAuthenticated == true)
+            @if (isAuth)
             {
-                <a class="av-nav__user" href="/ve-cua-toi"><span class="av-avatar">@User.Initials()</span><span>@User.DisplayName()</span></a>
+                <a class="av-nav__user" href="@userHome"><span class="av-avatar">@User.Initials()</span><span>@User.DisplayName()</span></a>
                 <a class="av-btn av-btn--outline av-btn--sm" href="/dang-xuat">Đăng xuất</a>
             }
             else
             {
+                <a class="av-btn av-btn--ghost av-btn--sm" href="/dang-ky">Đăng ký</a>
                 <a class="av-btn av-btn--outline" href="/dang-nhap">Đăng nhập</a>
             }
         </div>

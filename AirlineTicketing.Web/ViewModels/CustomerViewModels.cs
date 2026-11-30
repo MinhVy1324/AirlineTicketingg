@@ -228,3 +228,14 @@ public sealed class LoginViewModel
     public string? ReturnUrl { get; set; }
     public string? ErrorMessage { get; set; }
 }
+
+public sealed class RegisterViewModel
+{
+    public string HoTen { get; set; } = "";
+    public string TenDangNhap { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string SoDienThoai { get; set; } = "";
+    public string Password { get; set; } = "";
+    public string ConfirmPassword { get; set; } = "";
+    public string? ErrorMessage { get; set; }
+}

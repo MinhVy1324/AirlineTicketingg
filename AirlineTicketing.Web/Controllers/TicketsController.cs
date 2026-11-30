@@ -4,6 +4,8 @@ using AirlineTicketing.Domain;
 using AirlineTicketing.Web.Infrastructure;
 using AirlineTicketing.Web.Infrastructure.Tickets;
 using AirlineTicketing.Web.ViewModels;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -19,9 +21,15 @@ public class TicketsController(
     GuiVeDienTuService guiVeDienTu) : Controller
 {
     [HttpGet("/ve-cua-toi")]
-    public async Task<IActionResult> Index(string? tab, string? pnr, CancellationToken cancellationToken)
+    public async Task<IActionResult> Index(
+        string? tab,
+        string? pnr,
+        string? q,
+        string? date,
+        CancellationToken cancellationToken)
     {
         var active = NormalizeTab(tab);
+        var (unlinkedProfile, profileNotice) = await CheckCustomerProfileLinkAsync(cancellationToken);
 
         List<DatVe> bookings;
         try
@@ -42,6 +50,30 @@ public class TicketsController(
             bookings = [];
         }
 
+        var search = q?.Trim() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            bookings = bookings.Where(b =>
+                b.MaDatVe.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || b.Ves.Any(v =>
+                    (v.ChuyenBay?.SoHieu?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (v.ChuyenBay?.TuyenBay?.SanBayDi?.MaSanBay?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (v.ChuyenBay?.TuyenBay?.SanBayDen?.MaSanBay?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (v.ChuyenBay?.TuyenBay?.SanBayDen?.ThanhPho?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)))
+                .ToList();
+        }
+
+        var dateFilter = string.IsNullOrWhiteSpace(date) ? "Tất cả thời gian" : date.Trim();
+        var nowVn = DateTimeOffset.UtcNow.AddHours(7);
+        if (string.Equals(dateFilter, "Sắp tới", StringComparison.OrdinalIgnoreCase))
+        {
+            bookings = bookings.Where(b => b.Ves.Any(v => v.ChuyenBay != null && FlightMapping.ToVietnamTime(v.ChuyenBay.GioKhoiHanh) >= nowVn)).ToList();
+        }
+        else if (string.Equals(dateFilter, "Đã qua", StringComparison.OrdinalIgnoreCase))
+        {
+            bookings = bookings.Where(b => b.Ves.Any(v => v.ChuyenBay != null && FlightMapping.ToVietnamTime(v.ChuyenBay.GioKhoiHanh) < nowVn)).ToList();
+        }
+
         var upcoming = bookings.Where(b => IsUpcoming(b)).ToList();
         var done = bookings.Where(b => IsDone(b)).ToList();
         var cancelled = bookings.Where(b => IsCancelled(b)).ToList();
@@ -60,9 +92,64 @@ public class TicketsController(
 
         var items = current.Select(b => ToListItem(b, selected is not null && b.Id == selected.Id, active)).ToList();
         var chinhSach = await cauHinhHeThong.LayChinhSachAsync(cancellationToken);
-        var detail = selected is not null ? ToDetail(selected, chinhSach) : EmptyDetail();
+        var detail = selected is not null ? ToDetail(selected, chinhSach) : EmptyDetail(unlinkedProfile);
 
-        return View(new TicketsViewModel { Tabs = tabs, Tickets = items, Detail = detail });
+        return View(new TicketsViewModel
+        {
+            Tabs = tabs,
+            Tickets = items,
+            Detail = detail,
+            SearchQuery = search,
+            DateFilter = dateFilter,
+            UnlinkedCustomerProfile = unlinkedProfile,
+            ProfileNotice = profileNotice
+        });
+    }
+
+    [HttpPost("/ve-cua-toi/lien-ket-ho-so")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> LinkCustomerProfile(CancellationToken cancellationToken)
+    {
+        var accountId = User.TaiKhoanId();
+        if (!accountId.HasValue)
+        {
+            return Redirect("/dang-nhap");
+        }
+
+        var account = await dbContext.TaiKhoans.FirstOrDefaultAsync(x => x.Id == accountId.Value, cancellationToken);
+        if (account is null)
+        {
+            return Redirect("/dang-nhap");
+        }
+
+        var email = account.Email.Trim().ToLowerInvariant();
+        var customer = await dbContext.KhachHangs
+            .FirstOrDefaultAsync(x => x.Email.ToLower() == email, cancellationToken);
+
+        if (customer is null)
+        {
+            customer = new KhachHang
+            {
+                HoTen = account.HoTen,
+                Email = email,
+                SoDienThoai = string.IsNullOrWhiteSpace(account.SoDienThoai) ? "Chưa cập nhật" : account.SoDienThoai.Trim(),
+                NgayTao = DateTimeOffset.UtcNow
+            };
+            dbContext.KhachHangs.Add(customer);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        account.KhachHangId = customer.Id;
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        // Làm mới cookie để cập nhật claim khach_hang_id ngay lập tức.
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            AccountClaimsFactory.CreatePrincipal(account, customer.Id));
+
+        TempData["TicketEmailMessage"] = $"Đã liên kết tài khoản với hồ sơ khách hàng #{customer.Id} ({customer.Email}).";
+        TempData["TicketEmailTone"] = "success";
+        return RedirectToAction(nameof(Index));
     }
 
     /// <summary>
@@ -454,16 +541,57 @@ public class TicketsController(
         PricePerPassenger: 0m, Stops: "—", CabinBaggage: "—", CheckedBaggage: "—",
         ChangeFee: 0m, RefundFee: 0m);
 
-    private static TicketDetailViewModel EmptyDetail() => new()
+    private async Task<(bool Unlinked, string? Notice)> CheckCustomerProfileLinkAsync(CancellationToken ct)
+    {
+        if (User.KhachHangId().HasValue)
+        {
+            return (false, null);
+        }
+
+        var accountId = User.TaiKhoanId();
+        if (accountId.HasValue)
+        {
+            var account = await dbContext.TaiKhoans.FirstOrDefaultAsync(x => x.Id == accountId.Value, ct);
+            if (account is not null)
+            {
+                if (account.KhachHangId.HasValue)
+                {
+                    return (false, null);
+                }
+
+                // Tự kiểm tra xem đã có hồ sơ KhachHang trùng email chưa; nếu có thì liên kết luôn.
+                var email = account.Email.Trim().ToLowerInvariant();
+                var matched = await dbContext.KhachHangs.AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Email.ToLower() == email, ct);
+                if (matched is not null)
+                {
+                    account.KhachHangId = matched.Id;
+                    await dbContext.SaveChangesAsync(ct);
+                    return (false, null);
+                }
+            }
+        }
+
+        if (User.IsInRole(AppRoles.KhachHang))
+        {
+            return (true, "Tài khoản của bạn chưa liên kết hồ sơ khách hàng nên chưa có lịch sử đặt chỗ gắn theo mã hồ sơ. Bạn có thể bấm nút bên dưới để tạo & liên kết hồ sơ ngay hoặc đặt chuyến bay đầu tiên.");
+        }
+
+        return (false, "Tài khoản nội bộ hiện không gắn hồ sơ khách hàng cá nhân. Để quản lý vé của hành khách, hãy truy cập khu vực Vận hành (/quan-ly).");
+    }
+
+    private static TicketDetailViewModel EmptyDetail(bool unlinkedProfile = false) => new()
     {
         Flight = EmptyFlight(),
         Pnr = "—",
-        PassengerName = "Chưa có dữ liệu",
+        PassengerName = "Chưa có đặt chỗ",
         SeatCode = "—",
         TicketNumber = "—",
         BaggageText = "—",
         PaymentText = "—",
-        BookedAtText = "Nạp dữ liệu mẫu (docs/seed) hoặc tạo đặt chỗ để hiển thị vé.",
+        BookedAtText = unlinkedProfile
+            ? "Tài khoản chưa liên kết hồ sơ khách hàng. Hãy liên kết hồ sơ hoặc đặt chuyến bay mới."
+            : "Bạn chưa có đặt chỗ nào trong mục này. Hãy tìm chuyến bay để đặt vé mới.",
         CanManage = false
     };
 
@@ -482,25 +610,8 @@ public class TicketsController(
     }
 
     /// <summary>Chủ vé (theo mã khách hàng/email), nhân viên, hoặc phiên vừa đặt chỗ.</summary>
-    private bool CoQuyenXemVe(DatVe booking)
-    {
-        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.Manager)) return true;
-
-        var khachHangId = User.KhachHangId();
-        if (khachHangId.HasValue && booking.KhachHangId == khachHangId.Value) return true;
-
-        var email = User.FindFirstValue(ClaimTypes.Email)?.Trim();
-        if (!string.IsNullOrWhiteSpace(email))
-        {
-            if (string.Equals(booking.KhachHang.Email?.Trim(), email, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(booking.EmailLienHe?.Trim(), email, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return HttpContext.Session.GetInt32(BookingSession.BookingId) == booking.Id;
-    }
+    private bool CoQuyenXemVe(DatVe booking) =>
+        BookingOwnership.CanAccess(User, HttpContext.Session, booking);
 
     private IQueryable<DatVe> ScopedBookings()
     {

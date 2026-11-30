@@ -16,21 +16,158 @@ namespace AirlineTicketing.Web.Controllers;
 public class AccountController(AppDbContext db) : Controller
 {
     [HttpGet("/dang-nhap")]
-    public IActionResult Login(string? returnUrl = null, bool tuChoi = false)
+    public IActionResult Login(
+        string? returnUrl = null,
+        [FromQuery(Name = "tu-choi")] string? tuChoiQuery = null,
+        [FromQuery(Name = "bi-khoa")] string? biKhoaQuery = null,
+        bool tuChoi = false)
     {
-        if (User.Identity?.IsAuthenticated == true && !tuChoi)
+        var isDenied = tuChoi || IsTruthyFlag(tuChoiQuery);
+        var isLocked = IsTruthyFlag(biKhoaQuery);
+
+        if (User.Identity?.IsAuthenticated == true && !isDenied && !isLocked)
         {
             return LocalRedirect(AppRoles.HomePathFor(User.FindFirstValue(ClaimTypes.Role)));
+        }
+
+        string? error = null;
+        if (isLocked)
+        {
+            error = "Tài khoản của bạn đã bị khóa bởi quản trị viên. Phiên đăng nhập đã được kết thúc.";
+        }
+        else if (isDenied)
+        {
+            error = "Bạn không có quyền truy cập khu vực này. Vui lòng đăng nhập bằng tài khoản phù hợp.";
         }
 
         return View(new LoginViewModel
         {
             ReturnUrl = returnUrl,
-            ErrorMessage = tuChoi ? "Bạn không có quyền truy cập khu vực này." : null,
+            ErrorMessage = error,
             Email = string.Empty,
             Password = string.Empty
         });
     }
+
+    [HttpGet("/dang-ky")]
+    public IActionResult Register()
+    {
+        if (User.Identity?.IsAuthenticated == true)
+        {
+            return LocalRedirect(AppRoles.HomePathFor(User.FindFirstValue(ClaimTypes.Role)));
+        }
+
+        return View(new RegisterViewModel());
+    }
+
+    [HttpPost("/dang-ky")]
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting(AppRateLimits.Login)]
+    public async Task<IActionResult> Register(RegisterViewModel model, CancellationToken ct)
+    {
+        model.HoTen = model.HoTen?.Trim() ?? string.Empty;
+        model.TenDangNhap = model.TenDangNhap?.Trim() ?? string.Empty;
+        model.Email = model.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        model.SoDienThoai = model.SoDienThoai?.Trim() ?? string.Empty;
+
+        if (string.IsNullOrWhiteSpace(model.HoTen)
+            || string.IsNullOrWhiteSpace(model.TenDangNhap)
+            || string.IsNullOrWhiteSpace(model.Email)
+            || string.IsNullOrWhiteSpace(model.SoDienThoai)
+            || string.IsNullOrWhiteSpace(model.Password))
+        {
+            model.ErrorMessage = "Vui lòng nhập đầy đủ họ tên, tên đăng nhập, email, số điện thoại và mật khẩu.";
+            model.Password = string.Empty;
+            model.ConfirmPassword = string.Empty;
+            return View(model);
+        }
+
+        if (model.Password.Length < 6)
+        {
+            model.ErrorMessage = "Mật khẩu phải có ít nhất 6 ký tự.";
+            model.Password = string.Empty;
+            model.ConfirmPassword = string.Empty;
+            return View(model);
+        }
+
+        if (!string.Equals(model.Password, model.ConfirmPassword, StringComparison.Ordinal))
+        {
+            model.ErrorMessage = "Mật khẩu xác nhận không khớp.";
+            model.Password = string.Empty;
+            model.ConfirmPassword = string.Empty;
+            return View(model);
+        }
+
+        var usernameLower = model.TenDangNhap.ToLowerInvariant();
+        var exists = await db.TaiKhoans.AnyAsync(
+            a => a.TenDangNhap.ToLower() == usernameLower || a.Email.ToLower() == model.Email, ct);
+        if (exists)
+        {
+            model.ErrorMessage = "Tên đăng nhập hoặc email đã được sử dụng.";
+            model.Password = string.Empty;
+            model.ConfirmPassword = string.Empty;
+            return View(model);
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var customer = await db.KhachHangs
+            .FirstOrDefaultAsync(k => k.Email.ToLower() == model.Email, ct);
+
+        if (customer is null)
+        {
+            customer = new KhachHang
+            {
+                HoTen = model.HoTen,
+                Email = model.Email,
+                SoDienThoai = model.SoDienThoai,
+                NgayTao = now
+            };
+            db.KhachHangs.Add(customer);
+            await db.SaveChangesAsync(ct);
+        }
+        else if (string.IsNullOrWhiteSpace(customer.SoDienThoai))
+        {
+            customer.SoDienThoai = model.SoDienThoai;
+        }
+
+        var account = new TaiKhoan
+        {
+            TenDangNhap = model.TenDangNhap,
+            MatKhauHash = PasswordHelper.Hash(model.Password),
+            HoTen = model.HoTen,
+            Email = model.Email,
+            SoDienThoai = model.SoDienThoai,
+            VaiTro = VaiTro.KhachHang,
+            TrangThai = TrangThaiTaiKhoan.HoatDong,
+            KhachHangId = customer.Id,
+            NgayTao = now,
+            LanDangNhapCuoi = now
+        };
+        db.TaiKhoans.Add(account);
+        await db.SaveChangesAsync(ct);
+
+        await WriteAuditAsync(
+            account.Id, account.HoTen, account.VaiTro.ToString(),
+            "Đăng ký tài khoản khách hàng", account.TenDangNhap,
+            KetQuaNhatKy.ThanhCong, $"Liên kết hồ sơ KhachHang #{customer.Id}", ct);
+
+        var principal = AccountClaimsFactory.CreatePrincipal(account, customer.Id);
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            principal,
+            new AuthenticationProperties
+            {
+                IsPersistent = true,
+                ExpiresUtc = DateTimeOffset.UtcNow.AddDays(14),
+                AllowRefresh = true
+            });
+
+        return LocalRedirect("/ve-cua-toi");
+    }
+
+    private static bool IsTruthyFlag(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && (value == "1" || value.Equals("true", StringComparison.OrdinalIgnoreCase));
 
     [HttpPost("/dang-nhap")]
     [ValidateAntiForgeryToken]
@@ -67,15 +204,6 @@ public class AccountController(AppDbContext db) : Controller
             return View(model);
         }
 
-        var claims = new List<Claim>
-        {
-            new(ClaimTypes.NameIdentifier, account.Id.ToString()),
-            new(ClaimTypes.Name, account.TenDangNhap),
-            new("display_name", account.HoTen),
-            new(ClaimTypes.Email, account.Email),
-            new(ClaimTypes.Role, account.VaiTro.ToString())
-        };
-
         // Tài khoản khách hàng được seed chưa gắn hồ sơ KhachHang; tự liên kết theo email
         // để trang "Vé của tôi" chỉ hiển thị đúng đặt chỗ của khách đang đăng nhập.
         var khachHangId = account.KhachHangId;
@@ -87,12 +215,7 @@ public class AccountController(AppDbContext db) : Controller
             if (linked is not null) khachHangId = linked.Id;
         }
 
-        if (khachHangId.HasValue)
-        {
-            claims.Add(new Claim("khach_hang_id", khachHangId.Value.ToString()));
-        }
-
-        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = AccountClaimsFactory.CreatePrincipal(account, khachHangId);
         var authProps = new AuthenticationProperties
         {
             IsPersistent = model.RememberMe,
@@ -100,7 +223,7 @@ public class AccountController(AppDbContext db) : Controller
             AllowRefresh = true
         };
 
-        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), authProps);
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, authProps);
 
         // Update last login (tracked in a separate lightweight operation)
         var tracked = await db.TaiKhoans.FirstAsync(x => x.Id == account.Id, ct);

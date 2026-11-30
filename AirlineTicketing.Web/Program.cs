@@ -49,6 +49,18 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.AccessDeniedPath = "/dang-nhap";
         options.SlidingExpiration = true;
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.Events.OnValidatePrincipal = AccountSessionValidator.ValidateAsync;
+        options.Events.OnRedirectToLogin = context =>
+        {
+            if (context.HttpContext.Items.ContainsKey(AccountSessionValidator.AccountLockedItemKey))
+            {
+                context.Response.Redirect("/dang-nhap?bi-khoa=1");
+                return Task.CompletedTask;
+            }
+
+            context.Response.Redirect(context.RedirectUri);
+            return Task.CompletedTask;
+        };
         options.Events.OnRedirectToAccessDenied = context =>
         {
             context.Response.Redirect("/dang-nhap?tu-choi=1");
@@ -59,6 +71,7 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole(AppRoles.Admin));
     options.AddPolicy("StaffOnly", policy => policy.RequireRole(AppRoles.Admin, AppRoles.Manager));
+    options.AddPolicy("CustomerOnly", policy => policy.RequireRole(AppRoles.KhachHang));
 
     // Mặc định mọi endpoint đều yêu cầu đăng nhập; các trang công khai
     // (trang chủ, tìm chuyến, đặt vé, tra cứu) được đánh dấu [AllowAnonymous].
@@ -144,31 +157,54 @@ builder.Services.AddSession(options =>
     options.IdleTimeout = TimeSpan.FromMinutes(30);
 });
 
-// 2. Lấy ConnectionString: ưu tiên ConnectionStrings__DefaultConnection. Nếu thiếu
-// thì ghép từ biến môi trường POSTGRES_* (Docker/`.env`); không lưu mật khẩu trong repo.
+// 2. Chọn nhà cung cấp CSDL (mặc định PostgreSQL cho Docker của nhóm; có thể đặt
+// Database__Provider=SqlServer khi chạy local bằng SQL Server / LocalDB).
+var databaseProvider = builder.Configuration["Database:Provider"] ?? "PostgreSQL";
+var isSqlServer = string.Equals(databaseProvider, "SqlServer", StringComparison.OrdinalIgnoreCase);
+
+// Lấy ConnectionString: ưu tiên ConnectionStrings__DefaultConnection.
+// Với PostgreSQL: nếu thiếu thì ghép từ biến môi trường POSTGRES_* (Docker/`.env`).
+// Với SQL Server: nếu thiếu thì mặc định dùng LocalDB để chạy local nhanh.
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 
 if (string.IsNullOrWhiteSpace(connectionString))
 {
-    var host = builder.Configuration["POSTGRES_HOST"] ?? "localhost";
-    var port = builder.Configuration["POSTGRES_PORT"] ?? "5432";
-    var db = builder.Configuration["POSTGRES_DB"] ?? "airline_ticketing";
-    var user = builder.Configuration["POSTGRES_USER"] ?? "airline_app";
-    var pass = builder.Configuration["POSTGRES_PASSWORD"];
-
-    if (string.IsNullOrWhiteSpace(pass))
+    if (isSqlServer)
     {
-        throw new InvalidOperationException(
-            "Chưa cấu hình kết nối CSDL. Đặt biến môi trường ConnectionStrings__DefaultConnection " +
-            "(hoặc POSTGRES_PASSWORD) trong .env trước khi chạy; xem docs/INSTALL.md.");
+        connectionString =
+            "Server=(localdb)\\mssqllocaldb;Database=AirlineTicketing;Trusted_Connection=True;TrustServerCertificate=True;MultipleActiveResultSets=True";
     }
+    else
+    {
+        var host = builder.Configuration["POSTGRES_HOST"] ?? "localhost";
+        var port = builder.Configuration["POSTGRES_PORT"] ?? "5432";
+        var db = builder.Configuration["POSTGRES_DB"] ?? "airline_ticketing";
+        var user = builder.Configuration["POSTGRES_USER"] ?? "airline_app";
+        var pass = builder.Configuration["POSTGRES_PASSWORD"];
 
-    connectionString = $"Host={host};Port={port};Database={db};Username={user};Password={pass}";
+        if (string.IsNullOrWhiteSpace(pass))
+        {
+            throw new InvalidOperationException(
+                "Chưa cấu hình kết nối CSDL. Đặt biến môi trường ConnectionStrings__DefaultConnection " +
+                "(hoặc POSTGRES_PASSWORD) trong .env trước khi chạy; xem docs/INSTALL.md.");
+        }
+
+        connectionString = $"Host={host};Port={port};Database={db};Username={user};Password={pass}";
+    }
 }
 
 // 3. Đăng ký AppDbContext & Repositories
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(connectionString));
+{
+    if (isSqlServer)
+    {
+        options.UseSqlServer(connectionString);
+    }
+    else
+    {
+        options.UseNpgsql(connectionString);
+    }
+});
 
 builder.Services.AddScoped(typeof(IRepository<>), typeof(EfRepository<>));
 builder.Services.AddSingleton(TimeProvider.System);
@@ -201,15 +237,31 @@ var app = builder.Build();
 // Nạp font tiếng Việt và giấy phép QuestPDF trước khi phục vụ yêu cầu đầu tiên.
 VeDienTuPdf.KhoiTao(app.Environment);
 
+static async Task InitializeDatabaseAsync(AppDbContext dbContext, bool useSqlServer)
+{
+    if (useSqlServer)
+    {
+        // Bộ Migrations hiện tại được sinh cho PostgreSQL; khi chạy SQL Server local,
+        // EnsureCreatedAsync tạo đủ 17 bảng, index, khóa ngoại và ràng buộc theo model đã thích ứng.
+        await dbContext.Database.EnsureCreatedAsync();
+    }
+    else
+    {
+        await dbContext.Database.MigrateAsync();
+    }
+
+    await DbSeeder.SeedAsync(dbContext);
+}
+
 // 4. Chế độ một lần cho service "migrate" của Compose: áp dụng migration + seed
 // rồi thoát, để các container web không tranh nhau sửa schema.
 if (args.Contains("--migrate", StringComparer.OrdinalIgnoreCase))
 {
     await using var migrationScope = app.Services.CreateAsyncScope();
     var migrationDb = migrationScope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await migrationDb.Database.MigrateAsync();
-    await DbSeeder.SeedAsync(migrationDb);
-    app.Logger.LogInformation("Database migrations and seed applied.");
+    await InitializeDatabaseAsync(migrationDb, isSqlServer);
+    app.Logger.LogInformation("Database schema ({Provider}) and seed applied.",
+        isSqlServer ? "SqlServer" : "PostgreSQL");
     return;
 }
 
@@ -217,8 +269,7 @@ if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
 {
     await using var scope = app.Services.CreateAsyncScope();
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await dbContext.Database.MigrateAsync();
-    await DbSeeder.SeedAsync(dbContext);
+    await InitializeDatabaseAsync(dbContext, isSqlServer);
 }
 
 // 5. Cấu hình Middleware Pipeline
@@ -257,7 +308,11 @@ app.MapGet("/health/database", async Task<IResult> (
     {
         if (await dbContext.Database.CanConnectAsync(cancellationToken))
         {
-            return Results.Ok(new { status = "connected", database = "PostgreSQL" });
+            return Results.Ok(new
+            {
+                status = "connected",
+                database = isSqlServer ? "SqlServer" : "PostgreSQL"
+            });
         }
     }
     catch (Exception exception)

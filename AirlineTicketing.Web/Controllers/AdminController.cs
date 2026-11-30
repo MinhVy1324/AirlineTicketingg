@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AirlineTicketing.Web.Controllers;
 
-[Authorize(Roles = AppRoles.Admin)]
+[Authorize(Policy = "AdminOnly")]
 public class AdminController(AppDbContext db) : Controller
 {
     private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
@@ -53,16 +53,96 @@ public class AdminController(AppDbContext db) : Controller
         });
     }
 
-    private async Task<AdminAccountsViewModel> BuildAccountsVmAsync(int? id, CancellationToken ct, bool showLock = false, bool showForm = false, AdminAccountFormViewModel? form = null, string? msg = null, string tone = "info")
+    private async Task<AdminAccountsViewModel> BuildAccountsVmAsync(
+        int? id,
+        CancellationToken ct,
+        bool showLock = false,
+        bool showForm = false,
+        AdminAccountFormViewModel? form = null,
+        string? msg = null,
+        string tone = "info",
+        string? q = null,
+        string? roleFilter = null,
+        string? statusFilter = null)
     {
-        var list = await db.TaiKhoans.AsNoTracking().OrderByDescending(a => a.NgayTao).Take(200).ToListAsync(ct);
-        var selected = id.HasValue ? list.FirstOrDefault(a => a.Id == id.Value) ?? list.FirstOrDefault() : list.FirstOrDefault();
+        var allAccounts = await db.TaiKhoans.AsNoTracking()
+            .Include(a => a.KhachHang)
+            .OrderByDescending(a => a.NgayTao)
+            .Take(500)
+            .ToListAsync(ct);
+
+        var search = (q ?? string.Empty).Trim();
+        var normalizedRole = string.IsNullOrWhiteSpace(roleFilter) ? "Tất cả vai trò" : roleFilter.Trim();
+        var normalizedStatus = string.IsNullOrWhiteSpace(statusFilter) ? "Tất cả trạng thái" : statusFilter.Trim();
+
+        IEnumerable<TaiKhoan> filtered = allAccounts;
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            filtered = filtered.Where(a =>
+                a.HoTen.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || a.TenDangNhap.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || a.Email.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrWhiteSpace(a.MaNhanSu) && a.MaNhanSu.Contains(search, StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrWhiteSpace(a.SoDienThoai) && a.SoDienThoai.Contains(search, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        if (normalizedRole.Contains("Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            filtered = filtered.Where(a => a.VaiTro == VaiTro.Admin);
+        }
+        else if (normalizedRole.Contains("Manager", StringComparison.OrdinalIgnoreCase)
+            || normalizedRole.Contains("Staff", StringComparison.OrdinalIgnoreCase)
+            || normalizedRole.Contains("Nhân viên", StringComparison.OrdinalIgnoreCase))
+        {
+            filtered = filtered.Where(a => a.VaiTro == VaiTro.Manager);
+        }
+        else if (normalizedRole.Contains("Khách", StringComparison.OrdinalIgnoreCase)
+            || normalizedRole.Contains("KhachHang", StringComparison.OrdinalIgnoreCase)
+            || normalizedRole.Contains("Customer", StringComparison.OrdinalIgnoreCase))
+        {
+            filtered = filtered.Where(a => a.VaiTro == VaiTro.KhachHang);
+        }
+
+        if (normalizedStatus.Contains("Hoạt động", StringComparison.OrdinalIgnoreCase)
+            || normalizedStatus.Equals("HoatDong", StringComparison.OrdinalIgnoreCase))
+        {
+            filtered = filtered.Where(a => a.TrangThai == TrangThaiTaiKhoan.HoatDong);
+        }
+        else if (normalizedStatus.Contains("khóa", StringComparison.OrdinalIgnoreCase)
+            || normalizedStatus.Equals("BiKhoa", StringComparison.OrdinalIgnoreCase))
+        {
+            filtered = filtered.Where(a => a.TrangThai == TrangThaiTaiKhoan.BiKhoa);
+        }
+
+        var list = filtered.ToList();
+        var selected = id.HasValue
+            ? list.FirstOrDefault(a => a.Id == id.Value) ?? allAccounts.FirstOrDefault(a => a.Id == id.Value) ?? list.FirstOrDefault()
+            : list.FirstOrDefault();
+
+        string BuildRowHref(int accountId)
+        {
+            var qs = new List<string> { $"id={accountId}" };
+            if (!string.IsNullOrWhiteSpace(search)) qs.Add($"q={Uri.EscapeDataString(search)}");
+            if (normalizedRole != "Tất cả vai trò") qs.Add($"vai-tro={Uri.EscapeDataString(normalizedRole)}");
+            if (normalizedStatus != "Tất cả trạng thái") qs.Add($"trang-thai={Uri.EscapeDataString(normalizedStatus)}");
+            return "/admin/tai-khoan?" + string.Join("&", qs);
+        }
+
         var rows = list.Select(a => new AdminAccountRow(
-            a.HoTen, a.Email, a.VaiTro.ToString(),
+            a.HoTen, a.Email, AppRoles.DisplayNameFor(a.VaiTro),
             a.TrangThai == TrangThaiTaiKhoan.HoatDong ? "Hoạt động" : "Đã khóa",
             a.TrangThai == TrangThaiTaiKhoan.HoatDong ? "success" : "danger",
             a.LanDangNhapCuoi?.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm") ?? "—",
-            "Xem", $"/admin/tai-khoan?id={a.Id}", selected != null && a.Id == selected.Id)).ToList();
+            "Xem", BuildRowHref(a.Id), selected != null && a.Id == selected.Id,
+            a.MaNhanSu ?? "—")).ToList();
+
+        var customerProfileText = selected == null
+            ? "—"
+            : selected.KhachHang != null
+                ? $"#{selected.KhachHang.Id} · {selected.KhachHang.HoTen} ({selected.KhachHang.Email})"
+                : selected.VaiTro == VaiTro.KhachHang
+                    ? "Chưa liên kết hồ sơ KhachHang"
+                    : "Không áp dụng (tài khoản nội bộ)";
 
         var detail = selected == null ? new AdminAccountDetailViewModel() : new AdminAccountDetailViewModel
         {
@@ -72,15 +152,29 @@ public class AdminController(AppDbContext db) : Controller
             Fields = new[]
             {
                 new AdminDetailField("Mã tài khoản", selected.Id.ToString()),
-                new AdminDetailField("Vai trò", selected.VaiTro.ToString()),
+                new AdminDetailField("Vai trò", AppRoles.DisplayNameFor(selected.VaiTro)),
                 new AdminDetailField("Trạng thái", selected.TrangThai == TrangThaiTaiKhoan.HoatDong ? "Hoạt động" : "Đã khóa"),
                 new AdminDetailField("Tên đăng nhập", selected.TenDangNhap),
+                new AdminDetailField("Số điện thoại", selected.SoDienThoai ?? "—"),
+                new AdminDetailField("Mã nhân sự", selected.MaNhanSu ?? "—"),
+                new AdminDetailField("Hồ sơ khách hàng", customerProfileText),
                 new AdminDetailField("Đăng nhập cuối", selected.LanDangNhapCuoi?.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm") ?? "—")
             },
             PrimaryActionHref = $"/admin/tai-khoan/sua",
             DangerActionText = selected.TrangThai == TrangThaiTaiKhoan.HoatDong ? "Khóa tài khoản" : "Mở khóa tài khoản",
             DangerActionHref = $"/admin/tai-khoan/khoa?id={selected.Id}"
         };
+
+        var effectiveForm = form ?? new AdminAccountFormViewModel();
+        if (showForm && effectiveForm.CustomerOptions.Count == 0)
+        {
+            var customerOptions = await db.KhachHangs.AsNoTracking()
+                .OrderBy(k => k.HoTen)
+                .Take(200)
+                .Select(k => new AdminCustomerOption(k.Id, $"#{k.Id} · {k.HoTen} ({k.Email})"))
+                .ToListAsync(ct);
+            effectiveForm = effectiveForm with { CustomerOptions = customerOptions };
+        }
 
         var lockDialog = new AdminLockDialogViewModel();
         if (showLock && selected != null)
@@ -100,26 +194,34 @@ public class AdminController(AppDbContext db) : Controller
         {
             Stats = new[]
             {
-                new AdminKpi("Tất cả tài khoản", list.Count.ToString("N0"), "Theo DB", "info", "users"),
-                new AdminKpi("Hoạt động", list.Count(a => a.TrangThai == TrangThaiTaiKhoan.HoatDong).ToString("N0"), "", "success", "check-circle"),
-                new AdminKpi("Đã khóa", list.Count(a => a.TrangThai != TrangThaiTaiKhoan.HoatDong).ToString("N0"), "", "warning", "lock"),
-                new AdminKpi("Nội bộ", list.Count(a => a.VaiTro != VaiTro.KhachHang).ToString("N0"), "Admin/Manager", "info", "id-card")
+                new AdminKpi("Tất cả tài khoản", allAccounts.Count.ToString("N0"), "Theo DB", "info", "users"),
+                new AdminKpi("Hoạt động", allAccounts.Count(a => a.TrangThai == TrangThaiTaiKhoan.HoatDong).ToString("N0"), "", "success", "check-circle"),
+                new AdminKpi("Đã khóa", allAccounts.Count(a => a.TrangThai != TrangThaiTaiKhoan.HoatDong).ToString("N0"), "", "warning", "lock"),
+                new AdminKpi("Nội bộ", allAccounts.Count(a => a.VaiTro != VaiTro.KhachHang).ToString("N0"), "Admin/Staff", "info", "id-card")
             },
             Accounts = rows,
-            ResultText = $"Hiển thị {rows.Count} tài khoản (dữ liệu thực)",
+            SearchQuery = search,
+            RoleFilter = normalizedRole,
+            StatusFilter = normalizedStatus,
+            ResultText = $"Hiển thị {rows.Count} / {allAccounts.Count} tài khoản",
             Detail = detail,
             ShowLockDialog = showLock,
             LockDialog = lockDialog,
             ShowFormDialog = showForm,
-            Form = form ?? new AdminAccountFormViewModel(),
+            Form = effectiveForm,
             Message = msg ?? (TempData["msg"] as string),
             MessageTone = string.IsNullOrWhiteSpace(msg) ? (TempData["tone"] as string ?? tone) : tone
         };
     }
 
     [HttpGet("/admin/tai-khoan")]
-    public async Task<IActionResult> Accounts(int? id, CancellationToken ct)
-        => View(await BuildAccountsVmAsync(id, ct));
+    public async Task<IActionResult> Accounts(
+        int? id,
+        string? q,
+        [FromQuery(Name = "vai-tro")] string? vaiTro,
+        [FromQuery(Name = "trang-thai")] string? trangThai,
+        CancellationToken ct)
+        => View(await BuildAccountsVmAsync(id, ct, q: q, roleFilter: vaiTro, statusFilter: trangThai));
 
     [HttpGet("/admin/tai-khoan/khoa")]
     public async Task<IActionResult> LockAccount(int? id, CancellationToken ct)
@@ -135,6 +237,12 @@ public class AdminController(AppDbContext db) : Controller
         if (!id.HasValue && int.TryParse(Request.Query["id"], out var qid)) id = qid;
         var reason = (form["reason"].ToString() ?? "").Trim();
         if (!id.HasValue) return RedirectToAction(nameof(Accounts));
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            TempData["msg"] = "Vui lòng nhập lý do khóa hoặc mở khóa tài khoản.";
+            TempData["tone"] = "danger";
+            return RedirectToAction(nameof(LockAccount), new { id = id.Value });
+        }
 
         var account = await db.TaiKhoans.FirstOrDefaultAsync(a => a.Id == id.Value, ct);
         if (account == null) return RedirectToAction(nameof(Accounts));
@@ -186,6 +294,7 @@ public class AdminController(AppDbContext db) : Controller
             CancelHref = $"/admin/tai-khoan?id={a.Id}",
             HoTen = a.HoTen, TenDangNhap = a.TenDangNhap, Email = a.Email,
             SoDienThoai = a.SoDienThoai ?? "", MaNhanSu = a.MaNhanSu ?? "",
+            KhachHangId = a.KhachHangId,
             VaiTro = a.VaiTro.ToString(), TrangThai = a.TrangThai.ToString()
         }));
     }
@@ -194,27 +303,62 @@ public class AdminController(AppDbContext db) : Controller
     public async Task<IActionResult> CreateAccount(IFormCollection form, CancellationToken ct)
     {
         var vm = ReadAccountForm(form);
-        if (string.IsNullOrWhiteSpace(vm.HoTen) || string.IsNullOrWhiteSpace(vm.TenDangNhap) || string.IsNullOrWhiteSpace(vm.Email) || string.IsNullOrWhiteSpace(form["matKhau"].ToString()))
-            return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = "Vui lòng nhập đầy đủ họ tên, tên đăng nhập, email và mật khẩu." }));
-        if (await db.TaiKhoans.AnyAsync(a => a.TenDangNhap == vm.TenDangNhap || a.Email == vm.Email, ct))
-            return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = "Tên đăng nhập hoặc email đã tồn tại." }));
         if (!Enum.TryParse<VaiTro>(vm.VaiTro, true, out var vaiTro)) vaiTro = VaiTro.Manager;
         if (!Enum.TryParse<TrangThaiTaiKhoan>(vm.TrangThai, true, out var trangThai)) trangThai = TrangThaiTaiKhoan.HoatDong;
+
+        // Nếu tạo tài khoản Khách hàng và chọn sẵn hồ sơ KhachHang, tự điền thông tin còn thiếu từ hồ sơ đó.
+        KhachHang? selectedCustomer = null;
+        if (vaiTro == VaiTro.KhachHang && vm.KhachHangId is > 0)
+        {
+            selectedCustomer = await db.KhachHangs.FirstOrDefaultAsync(k => k.Id == vm.KhachHangId.Value, ct);
+            if (selectedCustomer is null)
+            {
+                return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true,
+                    form: vm with { Error = "Hồ sơ khách hàng được chọn không tồn tại." }));
+            }
+
+            if (string.IsNullOrWhiteSpace(vm.HoTen)) vm = vm with { HoTen = selectedCustomer.HoTen };
+            if (string.IsNullOrWhiteSpace(vm.Email)) vm = vm with { Email = selectedCustomer.Email };
+            if (string.IsNullOrWhiteSpace(vm.SoDienThoai)) vm = vm with { SoDienThoai = selectedCustomer.SoDienThoai };
+        }
+
+        if (string.IsNullOrWhiteSpace(vm.HoTen) || string.IsNullOrWhiteSpace(vm.TenDangNhap) || string.IsNullOrWhiteSpace(vm.Email) || string.IsNullOrWhiteSpace(form["matKhau"].ToString()))
+            return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = "Vui lòng nhập đầy đủ họ tên, tên đăng nhập, email và mật khẩu." }));
+
+        var usernameTrim = vm.TenDangNhap.Trim();
+        var emailTrim = vm.Email.Trim().ToLowerInvariant();
+        if (await db.TaiKhoans.AnyAsync(a => a.TenDangNhap.ToLower() == usernameTrim.ToLower() || a.Email.ToLower() == emailTrim, ct))
+            return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = "Tên đăng nhập hoặc email đã tồn tại." }));
+
+        var staffCode = vaiTro == VaiTro.KhachHang ? null : NormalizeStaffCode(vm.MaNhanSu);
+        var staffCodeError = await ValidateStaffCodeAsync(vaiTro, staffCode, excludeAccountId: null, ct);
+        if (staffCodeError is not null)
+            return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = staffCodeError }));
+
+        int? linkedKhachHangId = null;
+        if (vaiTro == VaiTro.KhachHang)
+        {
+            linkedKhachHangId = await ResolveOrCreateKhachHangAsync(
+                selectedCustomer, vm.HoTen.Trim(), emailTrim, NullIfEmpty(vm.SoDienThoai), ct);
+        }
+
         var account = new TaiKhoan
         {
-            TenDangNhap = vm.TenDangNhap.Trim(),
+            TenDangNhap = usernameTrim,
             MatKhauHash = PasswordHelper.Hash(form["matKhau"].ToString()!),
             HoTen = vm.HoTen.Trim(),
-            Email = vm.Email.Trim(),
+            Email = emailTrim,
             SoDienThoai = NullIfEmpty(vm.SoDienThoai),
-            MaNhanSu = NullIfEmpty(vm.MaNhanSu),
+            MaNhanSu = staffCode,
+            KhachHangId = linkedKhachHangId,
             VaiTro = vaiTro,
             TrangThai = trangThai,
             NgayTao = DateTimeOffset.UtcNow
         };
         db.TaiKhoans.Add(account);
         await db.SaveChangesAsync(ct);
-        await WriteAuditAsync("Tạo tài khoản", $"{account.HoTen} ({account.TenDangNhap})", "Thành công", $"Vai trò {account.VaiTro}", ct);
+        await WriteAuditAsync("Tạo tài khoản", $"{account.HoTen} ({account.TenDangNhap})", "Thành công",
+            $"Vai trò {account.VaiTro}" + (linkedKhachHangId.HasValue ? $" · Liên kết KhachHang #{linkedKhachHangId}" : string.Empty), ct);
         TempData["msg"] = "Đã tạo tài khoản.";
         TempData["tone"] = "success";
         return RedirectToAction(nameof(Accounts), new { id = account.Id });
@@ -229,19 +373,51 @@ public class AdminController(AppDbContext db) : Controller
         if (account == null) return RedirectToAction(nameof(Accounts));
         if (string.IsNullOrWhiteSpace(vm.HoTen) || string.IsNullOrWhiteSpace(vm.Email))
             return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true, form: vm with { Title = $"Chỉnh sửa tài khoản · {account.HoTen}", SubmitHref = "/admin/tai-khoan/sua", CancelHref = $"/admin/tai-khoan?id={vm.Id}", Error = "Vui lòng nhập họ tên và email." }));
-        if (await db.TaiKhoans.AnyAsync(a => a.Email == vm.Email && a.Id != vm.Id, ct))
+        var editEmailTrim = vm.Email.Trim().ToLowerInvariant();
+        if (await db.TaiKhoans.AnyAsync(a => a.Email.ToLower() == editEmailTrim && a.Id != vm.Id, ct))
             return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true, form: vm with { Title = $"Chỉnh sửa tài khoản · {account.HoTen}", SubmitHref = "/admin/tai-khoan/sua", CancelHref = $"/admin/tai-khoan?id={vm.Id}", Error = "Email đã được sử dụng." }));
         if (!Enum.TryParse<VaiTro>(vm.VaiTro, true, out var vaiTro)) vaiTro = account.VaiTro;
         if (!Enum.TryParse<TrangThaiTaiKhoan>(vm.TrangThai, true, out var trangThai)) trangThai = account.TrangThai;
+
+        var editStaffCode = vaiTro == VaiTro.KhachHang ? null : NormalizeStaffCode(vm.MaNhanSu);
+        var editStaffCodeError = await ValidateStaffCodeAsync(vaiTro, editStaffCode, excludeAccountId: account.Id, ct);
+        if (editStaffCodeError is not null)
+            return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true, form: vm with { Title = $"Chỉnh sửa tài khoản · {account.HoTen}", SubmitHref = "/admin/tai-khoan/sua", CancelHref = $"/admin/tai-khoan?id={vm.Id}", Error = editStaffCodeError }));
+
+        // Kiểm tra điều kiện: không cho nâng/đổi vai trò khi tài khoản đang ở trạng thái bị khóa.
+        if (account.VaiTro != vaiTro && trangThai == TrangThaiTaiKhoan.BiKhoa)
+        {
+            return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true,
+                form: vm with
+                {
+                    Title = $"Chỉnh sửa tài khoản · {account.HoTen}",
+                    SubmitHref = "/admin/tai-khoan/sua",
+                    CancelHref = $"/admin/tai-khoan?id={vm.Id}",
+                    Error = "Không thể cấp hoặc thay đổi vai trò cho tài khoản đang bị khóa. Hãy mở khóa tài khoản trước."
+                }));
+        }
+
         // protect last active admin from demotion/lock via edit
         var demotingLastAdmin = account.VaiTro == VaiTro.Admin && account.TrangThai == TrangThaiTaiKhoan.HoatDong && (vaiTro != VaiTro.Admin || trangThai != TrangThaiTaiKhoan.HoatDong)
             && await db.TaiKhoans.CountAsync(a => a.VaiTro == VaiTro.Admin && a.TrangThai == TrangThaiTaiKhoan.HoatDong && a.Id != account.Id, ct) <= 0;
         if (demotingLastAdmin)
             return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true, form: vm with { Title = $"Chỉnh sửa tài khoản · {account.HoTen}", SubmitHref = "/admin/tai-khoan/sua", CancelHref = $"/admin/tai-khoan?id={vm.Id}", Error = "Không thể hạ quyền hoặc khóa Admin hoạt động cuối cùng." }));
         account.HoTen = vm.HoTen.Trim();
-        account.Email = vm.Email.Trim();
+        account.Email = editEmailTrim;
         account.SoDienThoai = NullIfEmpty(vm.SoDienThoai);
-        account.MaNhanSu = NullIfEmpty(vm.MaNhanSu);
+        account.MaNhanSu = editStaffCode;
+        if (vaiTro == VaiTro.KhachHang)
+        {
+            KhachHang? chosen = vm.KhachHangId is > 0
+                ? await db.KhachHangs.FirstOrDefaultAsync(k => k.Id == vm.KhachHangId.Value, ct)
+                : null;
+            account.KhachHangId = await ResolveOrCreateKhachHangAsync(
+                chosen, account.HoTen, account.Email, account.SoDienThoai, ct);
+        }
+        else
+        {
+            account.KhachHangId = null;
+        }
         account.VaiTro = vaiTro;
         account.TrangThai = trangThai;
         var newPw = form["matKhau"].ToString();
@@ -253,6 +429,73 @@ public class AdminController(AppDbContext db) : Controller
         return RedirectToAction(nameof(Accounts), new { id = account.Id });
     }
 
+    private async Task<int> ResolveOrCreateKhachHangAsync(
+        KhachHang? selectedCustomer,
+        string hoTen,
+        string emailLower,
+        string? soDienThoai,
+        CancellationToken ct)
+    {
+        if (selectedCustomer is not null)
+        {
+            return selectedCustomer.Id;
+        }
+
+        var existing = await db.KhachHangs.FirstOrDefaultAsync(k => k.Email.ToLower() == emailLower, ct);
+        if (existing is not null)
+        {
+            return existing.Id;
+        }
+
+        var created = new KhachHang
+        {
+            HoTen = hoTen,
+            Email = emailLower,
+            SoDienThoai = string.IsNullOrWhiteSpace(soDienThoai) ? "Chưa cập nhật" : soDienThoai,
+            NgayTao = DateTimeOffset.UtcNow
+        };
+        db.KhachHangs.Add(created);
+        await db.SaveChangesAsync(ct);
+        return created.Id;
+    }
+
+    private async Task<string?> ValidateStaffCodeAsync(
+        VaiTro vaiTro,
+        string? staffCode,
+        int? excludeAccountId,
+        CancellationToken ct)
+    {
+        if (vaiTro == VaiTro.KhachHang)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(staffCode))
+        {
+            return "Tài khoản nhân viên (Staff/Manager) và quản trị viên (Admin) bắt buộc phải có Mã nhân sự (ví dụ: NV-005).";
+        }
+
+        if (staffCode.Length > 20)
+        {
+            return "Mã nhân sự tối đa 20 ký tự.";
+        }
+
+        var duplicated = await db.TaiKhoans.AnyAsync(
+            a => a.MaNhanSu != null
+                && a.MaNhanSu.ToUpper() == staffCode
+                && (!excludeAccountId.HasValue || a.Id != excludeAccountId.Value),
+            ct);
+        if (duplicated)
+        {
+            return $"Mã nhân sự {staffCode} đã được gán cho tài khoản khác.";
+        }
+
+        return null;
+    }
+
+    private static string? NormalizeStaffCode(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+
     private static AdminAccountFormViewModel ReadAccountForm(IFormCollection form) => new()
     {
         Id = int.TryParse(form["id"], out var id) ? id : 0,
@@ -261,6 +504,7 @@ public class AdminController(AppDbContext db) : Controller
         Email = form["email"].ToString(),
         SoDienThoai = form["soDienThoai"].ToString(),
         MaNhanSu = form["maNhanSu"].ToString(),
+        KhachHangId = int.TryParse(form["khachHangId"], out var khId) && khId > 0 ? khId : null,
         VaiTro = string.IsNullOrWhiteSpace(form["vaiTro"]) ? "Manager" : form["vaiTro"].ToString(),
         TrangThai = string.IsNullOrWhiteSpace(form["trangThai"]) ? "HoatDong" : form["trangThai"].ToString(),
         SubmitHref = (int.TryParse(form["id"], out var id2) && id2 > 0) ? "/admin/tai-khoan/sua" : "/admin/tai-khoan/tao"
@@ -269,35 +513,140 @@ public class AdminController(AppDbContext db) : Controller
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     [HttpGet("/admin/vai-tro")]
-    public async Task<IActionResult> Roles(CancellationToken ct)
+    public async Task<IActionResult> Roles(int? accountId, CancellationToken ct)
     {
-        var counts = await db.TaiKhoans.GroupBy(a => a.VaiTro).Select(g => new { Role = g.Key, Count = g.Count() }).ToListAsync(ct);
-        int C(VaiTro r) => counts.FirstOrDefault(x => x.Role == r)?.Count ?? 0;
+        var accounts = await db.TaiKhoans.AsNoTracking()
+            .OrderBy(a => a.VaiTro)
+            .ThenBy(a => a.HoTen)
+            .Take(200)
+            .ToListAsync(ct);
+
+        int CountByRole(VaiTro r) => accounts.Count(x => x.VaiTro == r);
+        var options = accounts.Select(a => new AdminRoleAccountOption(
+            a.Id,
+            $"{a.HoTen} ({a.TenDangNhap}) · {AppRoles.DisplayNameFor(a.VaiTro)} · {(a.TrangThai == TrangThaiTaiKhoan.HoatDong ? "Hoạt động" : "Đã khóa")}",
+            a.VaiTro.ToString(),
+            a.TrangThai == TrangThaiTaiKhoan.HoatDong ? "Hoạt động" : "Đã khóa",
+            a.MaNhanSu)).ToList();
+
         return View(new AdminRolesViewModel
         {
             Roles = new[]
             {
-                new AdminRoleCard("Admin", $"{C(VaiTro.Admin)} tài khoản", "Toàn quyền quản trị"),
-                new AdminRoleCard("Manager", $"{C(VaiTro.Manager)} tài khoản", "Vận hành nghiệp vụ"),
-                new AdminRoleCard("Khách hàng", $"{C(VaiTro.KhachHang)} tài khoản", "Đặt vé và tra cứu")
+                new AdminRoleCard("Admin (Quản trị viên)", $"{CountByRole(VaiTro.Admin)} tài khoản", "Toàn quyền quản trị tài khoản, phân quyền, danh mục, cấu hình và nhật ký"),
+                new AdminRoleCard("Staff / Manager (Nhân viên)", $"{CountByRole(VaiTro.Manager)} tài khoản", "Vận hành lịch bay, quản lý đặt chỗ, xác nhận thanh toán, duyệt đổi/hoàn và báo cáo"),
+                new AdminRoleCard("Khách hàng (Customer)", $"{CountByRole(VaiTro.KhachHang)} tài khoản", "Tìm chuyến, đặt vé, tải vé PDF, gửi yêu cầu đổi/hoàn và chỉ xem dữ liệu của mình")
             },
             Permissions = new[]
             {
-                new AdminPermissionRow("Tài khoản & phân quyền", "X · T · S · D", "—", "X (cá nhân)"),
-                new AdminPermissionRow("Danh mục & lịch bay", "X · T · S · D", "X · T · S", "X"),
-                new AdminPermissionRow("Đặt chỗ & vé", "X · T · S · D", "X · T · S", "X · T (của mình)"),
-                new AdminPermissionRow("Đổi / hoàn", "X · T · S · D", "X · S · D", "X · T (của mình)"),
-                new AdminPermissionRow("Báo cáo & nhật ký", "X", "X (phạm vi)", "—")
+                new AdminPermissionRow("Quản lý tài khoản & phân quyền (/admin/tai-khoan, /admin/vai-tro)", "X · T · S · D", "—", "X (hồ sơ cá nhân)"),
+                new AdminPermissionRow("Danh mục sân bay, hãng, tàu bay, tuyến (/admin/danh-muc)", "X · T · S · C", "X", "X (công khai)"),
+                new AdminPermissionRow("Cấu hình chính sách & giá/phí hệ thống (/admin/cau-hinh)", "X · S · C", "—", "—"),
+                new AdminPermissionRow("Quản lý lịch bay & giá chuyến (/quan-ly/lich-bay)", "X · T · S · D", "X · T · S", "X (tìm chuyến)"),
+                new AdminPermissionRow("Đặt chỗ, xác nhận chuyển khoản & xuất vé (/quan-ly/dat-ve)", "X · T · S · D", "X · T · S · D", "X · T (của mình)"),
+                new AdminPermissionRow("Yêu cầu đổi / hoàn vé (/quan-ly/doi-hoan, /ve-cua-toi)", "X · S · D", "X · S · D", "X · T (của mình)"),
+                new AdminPermissionRow("Báo cáo doanh thu & xuất CSV (/quan-ly/bao-cao)", "X", "X", "—"),
+                new AdminPermissionRow("Nhật ký hoạt động hệ thống (/admin/nhat-ky)", "X (chỉ đọc)", "—", "—")
             },
+            AccountOptions = options,
+            SelectedAccountId = accountId,
+            ControlActor = User.DisplayName(),
             ControlUpdated = DateTimeOffset.UtcNow.ToOffset(Vn).ToString("dd/MM/yyyy · HH:mm")
         });
+    }
+
+    [HttpPost("/admin/vai-tro/doi-vai-tro")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangeRole(IFormCollection form, CancellationToken ct)
+    {
+        var accountId = int.TryParse(form["accountId"].ToString(), out var parsedId) ? parsedId : 0;
+        var newRoleRaw = form["vaiTro"].ToString();
+        var staffCodeInput = form["maNhanSu"].ToString();
+        var reason = (form["reason"].ToString() ?? "").Trim();
+
+        if (accountId <= 0 || !Enum.TryParse<VaiTro>(newRoleRaw, true, out var newRole))
+        {
+            TempData["msg"] = "Vui lòng chọn tài khoản và vai trò hợp lệ.";
+            TempData["tone"] = "danger";
+            return RedirectToAction(nameof(Roles));
+        }
+
+        var account = await db.TaiKhoans.FirstOrDefaultAsync(a => a.Id == accountId, ct);
+        if (account is null)
+        {
+            TempData["msg"] = "Không tìm thấy tài khoản cần thay đổi vai trò.";
+            TempData["tone"] = "danger";
+            return RedirectToAction(nameof(Roles));
+        }
+
+        if (account.TrangThai == TrangThaiTaiKhoan.BiKhoa)
+        {
+            TempData["msg"] = "Không thể thay đổi vai trò cho tài khoản đang bị khóa. Vui lòng mở khóa trước.";
+            TempData["tone"] = "danger";
+            return RedirectToAction(nameof(Roles), new { accountId });
+        }
+
+        if (account.VaiTro == VaiTro.Admin && newRole != VaiTro.Admin)
+        {
+            var remainingActiveAdmins = await db.TaiKhoans.CountAsync(
+                a => a.VaiTro == VaiTro.Admin && a.TrangThai == TrangThaiTaiKhoan.HoatDong && a.Id != account.Id,
+                ct);
+            if (remainingActiveAdmins <= 0)
+            {
+                TempData["msg"] = "Không thể hạ quyền Admin hoạt động cuối cùng của hệ thống.";
+                TempData["tone"] = "danger";
+                return RedirectToAction(nameof(Roles), new { accountId });
+            }
+        }
+
+        var effectiveStaffCode = newRole == VaiTro.KhachHang
+            ? null
+            : NormalizeStaffCode(string.IsNullOrWhiteSpace(staffCodeInput) ? account.MaNhanSu : staffCodeInput);
+
+        var staffCodeError = await ValidateStaffCodeAsync(newRole, effectiveStaffCode, account.Id, ct);
+        if (staffCodeError is not null)
+        {
+            TempData["msg"] = staffCodeError;
+            TempData["tone"] = "danger";
+            return RedirectToAction(nameof(Roles), new { accountId });
+        }
+
+        var oldRole = account.VaiTro;
+        if (oldRole == newRole && string.Equals(account.MaNhanSu, effectiveStaffCode, StringComparison.Ordinal))
+        {
+            TempData["msg"] = $"Tài khoản {account.TenDangNhap} hiện đã có vai trò {AppRoles.DisplayNameFor(newRole)}.";
+            TempData["tone"] = "info";
+            return RedirectToAction(nameof(Roles), new { accountId });
+        }
+
+        account.VaiTro = newRole;
+        account.MaNhanSu = effectiveStaffCode;
+        if (newRole == VaiTro.KhachHang)
+        {
+            account.KhachHangId = await ResolveOrCreateKhachHangAsync(
+                null, account.HoTen, account.Email.Trim().ToLowerInvariant(), account.SoDienThoai, ct);
+        }
+        else
+        {
+            account.KhachHangId = null;
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        var detailNote = $"{AppRoles.DisplayNameFor(oldRole)} → {AppRoles.DisplayNameFor(newRole)}"
+            + (string.IsNullOrWhiteSpace(reason) ? string.Empty : $" · Lý do: {reason}");
+        await WriteAuditAsync("Thay đổi vai trò", $"{account.HoTen} ({account.TenDangNhap})", "Thành công", detailNote, ct);
+
+        TempData["msg"] = $"Đã cập nhật vai trò cho {account.HoTen} ({account.TenDangNhap}): {AppRoles.DisplayNameFor(oldRole)} → {AppRoles.DisplayNameFor(newRole)}. Phiên đăng nhập của tài khoản sẽ tự cập nhật quyền mới.";
+        TempData["tone"] = "success";
+        return RedirectToAction(nameof(Roles), new { accountId });
     }
 
     [HttpPost("/admin/vai-tro")][ValidateAntiForgeryToken]
     public async Task<IActionResult> Roles(IFormCollection form, CancellationToken ct)
     {
-        await WriteAuditAsync("Xác nhận phân quyền", "Vai trò hệ thống (GĐ2)", "Thành công", "Phân quyền được kiểm soát bởi vai trò Admin/Manager/Khách hàng; ma trận hiển thị theo quy tắc nghiệp vụ.", ct);
-        TempData["msg"] = "Đã ghi nhận. Phân quyền trên GĐ2 được kiểm soát theo vai trò hệ thống (Admin/Manager/Khách hàng).";
+        await WriteAuditAsync("Xác nhận phân quyền", "Ma trận quyền Admin/Staff/Customer", "Thành công", "Admin xác nhận chính sách phân quyền hiện hành.", ct);
+        TempData["msg"] = "Đã ghi nhận xác nhận chính sách phân quyền hiện hành.";
         TempData["tone"] = "info";
         return RedirectToAction(nameof(Roles));
     }

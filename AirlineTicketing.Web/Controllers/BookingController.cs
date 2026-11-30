@@ -8,7 +8,6 @@ using AirlineTicketing.Web.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using QRCoder;
 using System.Text.Json;
 
@@ -283,7 +282,10 @@ public class BookingController(
     public async Task<IActionResult> Transfer(string pnr, CancellationToken cancellationToken)
     {
         var booking = await LoadBookingAsync(pnr, cancellationToken);
-        if (booking is null) return Redirect("/ve-cua-toi");
+        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking))
+        {
+            return NotFound();
+        }
 
         if (booking.TrangThai == TrangThaiDatVe.DaXacNhan)
         {
@@ -326,7 +328,7 @@ public class BookingController(
     public async Task<IActionResult> TransferQr(string pnr, CancellationToken cancellationToken)
     {
         var booking = await LoadBookingAsync(pnr, cancellationToken);
-        if (booking is null) return NotFound();
+        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking)) return NotFound();
 
         var payload = VietQr.BuildPayload(booking.TongTien, $"AEROVIET {booking.MaDatVe}");
         using var generator = new QRCodeGenerator();
@@ -349,7 +351,10 @@ public class BookingController(
             .Include(x => x.LichSus)
             .FirstOrDefaultAsync(x => x.MaDatVe == pnr, cancellationToken);
 
-        if (booking is null) return Redirect("/ve-cua-toi");
+        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking))
+        {
+            return NotFound();
+        }
 
         if (booking.TrangThai == TrangThaiDatVe.DaXacNhan)
         {
@@ -418,7 +423,10 @@ public class BookingController(
             }
         }
 
-        if (booking is null) return Redirect("/ve-cua-toi");
+        if (booking is null || !BookingOwnership.CanAccess(User, HttpContext.Session, booking))
+        {
+            return NotFound();
+        }
         if (booking.TrangThai != TrangThaiDatVe.DaXacNhan)
         {
             return RedirectToAction(nameof(Transfer), new { pnr = booking.MaDatVe });
@@ -849,18 +857,10 @@ public class BookingController(
     }
 
     private static bool IsDuplicateSeat(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_Ves_ChuyenBayId_SoGhe"
-        };
+        DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_SoGhe");
 
     private static bool IsDuplicatePassengerTicket(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_Ves_ChuyenBayId_HanhKhachId"
-        };
+        DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_HanhKhachId");
 
     /// <summary>
     /// Tìm vé còn hiệu lực (đang giữ chỗ hoặc đã phát hành) của hành khách trên chuyến bay.

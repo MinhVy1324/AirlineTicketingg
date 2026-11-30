@@ -12,6 +12,24 @@
         <p class="av-page-subtitle">Xem thông tin đặt chỗ, vé điện tử và các yêu cầu hỗ trợ của bạn.</p>
     </header>
 
+    @if (!string.IsNullOrWhiteSpace(Model.ProfileNotice))
+    {
+        <div class="av-alert @(Model.UnlinkedCustomerProfile ? "av-alert--warning" : "av-alert--info")">
+            <span class="av-alert__icon">@Html.Icon(Model.UnlinkedCustomerProfile ? "alert" : "info", 20)</span>
+            <div class="av-alert__body av-stack av-gap-8">
+                <span class="av-alert__title">@(Model.UnlinkedCustomerProfile ? "Tài khoản chưa liên kết hồ sơ khách hàng" : "Thông tin tài khoản")</span>
+                <span>@Model.ProfileNotice</span>
+                @if (Model.UnlinkedCustomerProfile)
+                {
+                    <form method="post" action="/ve-cua-toi/lien-ket-ho-so" style="margin:0;">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="av-btn av-btn--primary av-btn--sm">Tạo &amp; liên kết hồ sơ khách hàng ngay</button>
+                    </form>
+                }
+            </div>
+        </div>
+    }
+
     <nav class="av-chips" aria-label="Lọc đặt chỗ theo trạng thái">
         <a class="av-chip @(Model.Tabs.Count > 0 && Model.Tabs[0].IsActive ? "is-active" : null)"
            href="/ve-cua-toi">@Model.Tabs[0].Label (@Model.Tabs[0].Count)</a>
@@ -25,7 +43,7 @@
         <label class="av-field">
             <span class="av-label">Tìm đặt chỗ</span>
             <span class="av-control">
-                <input type="search" name="q" placeholder="Nhập mã PNR hoặc điểm đến" autocomplete="off" />
+                <input type="search" name="q" value="@Model.SearchQuery" placeholder="Nhập mã PNR hoặc điểm đến" autocomplete="off" />
                 @Html.Icon("search", 17)
             </span>
         </label>
@@ -34,9 +52,9 @@
             <span class="av-label">Ngày khởi hành</span>
             <span class="av-control">
                 <select name="date">
-                    <option selected>Tất cả thời gian</option>
-                    <option>Sắp tới</option>
-                    <option>Đã qua</option>
+                    <option value="Tất cả thời gian" selected="@(Model.DateFilter == "Tất cả thời gian")">Tất cả thời gian</option>
+                    <option value="Sắp tới" selected="@(Model.DateFilter == "Sắp tới")">Sắp tới</option>
+                    <option value="Đã qua" selected="@(Model.DateFilter == "Đã qua")">Đã qua</option>
                 </select>
                 @Html.Icon("calendar", 17)
             </span>

@@ -23,6 +23,10 @@ public sealed class TicketsViewModel
     public IReadOnlyList<TicketTab> Tabs { get; init; } = Array.Empty<TicketTab>();
     public IReadOnlyList<TicketListItem> Tickets { get; init; } = Array.Empty<TicketListItem>();
     public TicketDetailViewModel Detail { get; init; } = null!;
+    public string SearchQuery { get; init; } = string.Empty;
+    public string DateFilter { get; init; } = "Tất cả thời gian";
+    public bool UnlinkedCustomerProfile { get; init; }
+    public string? ProfileNotice { get; init; }
 }
 
 public sealed class TicketDetailViewModel

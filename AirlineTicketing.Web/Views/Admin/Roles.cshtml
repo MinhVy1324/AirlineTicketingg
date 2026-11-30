@@ -46,8 +46,8 @@
                         <tr>
                             <th scope="col">Nhóm nghiệp vụ</th>
                             <th scope="col">Admin</th>
-                            <th scope="col">Manager</th>
-                            <th scope="col">Khách hàng</th>
+                            <th scope="col">Staff / Manager</th>
+                            <th scope="col">Khách hàng (Customer)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -65,6 +65,68 @@
             </div>
 
             <p class="admin-matrix-note">@Model.PermissionFootnote</p>
+        </div>
+    </section>
+
+    <section class="av-card admin-card">
+        <div class="av-card__body admin-card__body">
+            <div class="admin-card__head-main">
+                <h2 class="av-card__title">Cấp &amp; thay đổi vai trò tài khoản</h2>
+                <span class="av-caption">
+                    Thay đổi vai trò có hiệu lực ngay trên phiên đang đăng nhập. Không áp dụng cho tài khoản đang bị khóa và không hạ quyền Admin hoạt động cuối cùng.
+                </span>
+            </div>
+
+            <form class="av-stack av-gap-12" method="post" action="/admin/vai-tro/doi-vai-tro">
+                @Html.AntiForgeryToken()
+
+                <label class="av-field">
+                    <span class="av-label">Chọn tài khoản <span class="req">*</span></span>
+                    <span class="av-control">
+                        <select name="accountId" required>
+                            <option value="">-- Chọn tài khoản cần cấp / đổi vai trò --</option>
+                            @foreach (var opt in Model.AccountOptions)
+                            {
+                                <option value="@opt.Id" selected="@(Model.SelectedAccountId == opt.Id)">@opt.Label</option>
+                            }
+                        </select>
+                        @Html.Icon("chevron-down", 17)
+                    </span>
+                </label>
+
+                <div class="admin-grid admin-grid--roles">
+                    <label class="av-field">
+                        <span class="av-label">Vai trò mới <span class="req">*</span></span>
+                        <span class="av-control">
+                            <select name="vaiTro" required>
+                                <option value="Admin">Admin (Quản trị viên)</option>
+                                <option value="Manager" selected>Staff / Manager (Nhân viên)</option>
+                                <option value="KhachHang">Khách hàng (Customer)</option>
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">Mã nhân sự (bắt buộc khi cấp quyền Admin / Staff)</span>
+                        <span class="av-control">
+                            <input type="text" name="maNhanSu" placeholder="Ví dụ: NV-010 (để trống nếu giữ nguyên hoặc chuyển sang Khách hàng)" />
+                        </span>
+                    </label>
+                </div>
+
+                <label class="av-field">
+                    <span class="av-label">Lý do thay đổi quyền</span>
+                    <span class="av-control">
+                        <input type="text" name="reason" placeholder="Ví dụ: Bổ nhiệm nhân viên vận hành quầy vé" />
+                    </span>
+                </label>
+
+                <div class="admin-control-actions">
+                    <a class="av-btn av-btn--outline" href="/admin/tai-khoan">Quản lý danh sách tài khoản</a>
+                    <button type="submit" class="av-btn av-btn--primary">Cập nhật vai trò</button>
+                </div>
+            </form>
         </div>
     </section>
 

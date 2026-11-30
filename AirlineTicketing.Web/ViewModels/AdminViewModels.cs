@@ -88,7 +88,8 @@ public sealed record AdminAccountRow(
     string LastLogin,
     string ActionText,
     string ActionHref,
-    bool IsSelected = false);
+    bool IsSelected = false,
+    string StaffCode = "—");
 
 public sealed class AdminAccountDetailViewModel
 {
@@ -112,11 +113,13 @@ public sealed class AdminLockDialogViewModel
     public string CancelHref { get; init; } = "/admin/tai-khoan";
 }
 
+public sealed record AdminCustomerOption(int Id, string Label);
+
 public sealed record AdminAccountFormViewModel
 {
     public int Id { get; init; }
     public bool IsEdit => Id > 0;
-    public string Title { get; init; } = "Tạo tài khoản nhân sự";
+    public string Title { get; init; } = "Tạo tài khoản hệ thống";
     public string SubmitHref { get; init; } = "/admin/tai-khoan/tao";
     public string CancelHref { get; init; } = "/admin/tai-khoan";
     public string HoTen { get; init; } = string.Empty;
@@ -124,6 +127,8 @@ public sealed record AdminAccountFormViewModel
     public string Email { get; init; } = string.Empty;
     public string SoDienThoai { get; init; } = string.Empty;
     public string MaNhanSu { get; init; } = string.Empty;
+    public int? KhachHangId { get; init; }
+    public IReadOnlyList<AdminCustomerOption> CustomerOptions { get; init; } = Array.Empty<AdminCustomerOption>();
     public string VaiTro { get; init; } = "Manager";
     public string TrangThai { get; init; } = "HoatDong";
     public string MatKhau { get; init; } = string.Empty;
@@ -135,8 +140,9 @@ public sealed class AdminAccountsViewModel
     public IReadOnlyList<AdminKpi> Stats { get; init; } = Array.Empty<AdminKpi>();
     public IReadOnlyList<AdminAccountRow> Accounts { get; init; } = Array.Empty<AdminAccountRow>();
     public AdminAccountDetailViewModel Detail { get; init; } = new();
-    public string ResultText { get; init; } = "Hiển thị 1–5 trong 12.534 tài khoản";
-    public string SearchPlaceholder { get; init; } = "Tên hoặc email";
+    public string ResultText { get; init; } = "Hiển thị 0 tài khoản";
+    public string SearchQuery { get; init; } = string.Empty;
+    public string SearchPlaceholder { get; init; } = "Tên, username, email hoặc mã NV";
     public string RoleFilter { get; init; } = "Tất cả vai trò";
     public string StatusFilter { get; init; } = "Tất cả trạng thái";
     public bool ShowLockDialog { get; init; }
@@ -153,10 +159,19 @@ public sealed record AdminRoleCard(string Name, string AccountCount, string Desc
 
 public sealed record AdminPermissionRow(string Group, string Admin, string Manager, string Customer);
 
+public sealed record AdminRoleAccountOption(
+    int Id,
+    string Label,
+    string CurrentRole,
+    string StatusText,
+    string? StaffCode);
+
 public sealed class AdminRolesViewModel
 {
     public IReadOnlyList<AdminRoleCard> Roles { get; init; } = Array.Empty<AdminRoleCard>();
     public IReadOnlyList<AdminPermissionRow> Permissions { get; init; } = Array.Empty<AdminPermissionRow>();
+    public IReadOnlyList<AdminRoleAccountOption> AccountOptions { get; init; } = Array.Empty<AdminRoleAccountOption>();
+    public int? SelectedAccountId { get; init; }
     public string PolicyVersion { get; init; } = "Chính sách v1.3";
     public string PermissionLegend { get; init; } =
         "X = Xem · T = Tạo · S = Sửa · D = Duyệt · C = Cấu hình · — = Không được phép";

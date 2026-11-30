@@ -4,7 +4,6 @@ using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.DTO;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace AirlineTicketing.BUS;
 
@@ -277,9 +276,5 @@ public sealed class DatVeBUS(
     private static string ChuanHoaGhe(string value) => value.Trim().ToUpperInvariant();
     private static string ChuanHoaEmail(string value) => value.Trim().ToLowerInvariant();
     private static bool LaLoiTrungKhoa(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_Ves_ChuyenBayId_SoGhe"
-        };
+        DbConstraintErrors.IsUniqueViolation(exception, "IX_Ves_ChuyenBayId_SoGhe");
 }

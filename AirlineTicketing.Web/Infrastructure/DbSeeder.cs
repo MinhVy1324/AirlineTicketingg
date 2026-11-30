@@ -15,6 +15,9 @@ public static class DbSeeder
             await SeedDemoDataAsync(db, ct);
         }
 
+        // Bảo đảm tài khoản khách hàng được liên kết với hồ sơ KhachHang cùng email.
+        await EnsureCustomerAccountLinksAsync(db, ct);
+
         // Lịch bay mẫu được bảo đảm cho mọi ngày trong tháng 11 và 12, kể cả khi
         // database đã có dữ liệu seed từ trước. Hàm này idempotent: chỉ thêm
         // những ngày/tuyến còn thiếu nên chạy lại nhiều lần không bị trùng.
@@ -378,6 +381,41 @@ public static class DbSeeder
         db.NhatKyHoatDongs.AddRange(audits);
 
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Liên kết tự động các tài khoản khách hàng chưa có KhachHangId với hồ sơ KhachHang trùng email.
+    /// </summary>
+    private static async Task EnsureCustomerAccountLinksAsync(AppDbContext db, CancellationToken ct)
+    {
+        var unlinked = await db.TaiKhoans
+            .Where(t => t.VaiTro == VaiTro.KhachHang && t.KhachHangId == null)
+            .ToListAsync(ct);
+
+        if (unlinked.Count == 0)
+        {
+            return;
+        }
+
+        var customersByEmail = (await db.KhachHangs.AsNoTracking().ToListAsync(ct))
+            .GroupBy(k => k.Email.Trim().ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.OrderBy(x => x.Id).First().Id);
+
+        var changed = false;
+        foreach (var acc in unlinked)
+        {
+            var key = acc.Email.Trim().ToLowerInvariant();
+            if (customersByEmail.TryGetValue(key, out var khachHangId))
+            {
+                acc.KhachHangId = khachHangId;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await db.SaveChangesAsync(ct);
+        }
     }
 
     /// <summary>
