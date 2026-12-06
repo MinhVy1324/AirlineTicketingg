@@ -30,7 +30,7 @@ public sealed class PostgreSqlIntegrationTests
         await using var context = database.CreateContext();
         var payments = new ThanhToanBUS(context);
 
-        var first = await payments.KhoiTaoThanhToanAsync(bookingId, PhuongThucThanhToan.ChuyenKhoan, "VNPAY");
+        var first = await payments.KhoiTaoThanhToanAsync(bookingId, PhuongThucThanhToan.ChuyenKhoan, "VietQR");
         var duplicate = await payments.KhoiTaoThanhToanAsync(bookingId, PhuongThucThanhToan.ViDienTu, "MOMO");
         Assert.Equal(first.Id, duplicate.Id);
         Assert.Equal(1, await context.ThanhToans.CountAsync(x => x.DatVeId == bookingId));

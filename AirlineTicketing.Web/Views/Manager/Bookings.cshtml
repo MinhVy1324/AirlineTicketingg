@@ -27,16 +27,155 @@
 
     <section class="av-card">
         <div class="av-card__body admin-card__body">
-            <form method="get" asp-action="Bookings" class="admin-filters manager-booking-search" role="search">
-                <label class="av-field">
+            <form method="get" asp-action="Bookings" class="promo-filter-bar" role="search">
+                <label class="av-field" style="flex:1 1 320px">
                     <span class="av-label">@T("Mã đặt chỗ, mã vé, tên hoặc email", "Booking reference, ticket number, name or email")</span>
                     <span class="av-control">
-                        <input type="search" name="q" value="@Model.TuKhoa" autocomplete="off" />
+                        <input id="booking-query" type="search" name="q" value="@Model.TuKhoa" autocomplete="off"
+                               placeholder="@T("Nhập mã PNR, mã vé, tên khách hoặc email...", "Enter PNR, ticket number, name or email...")" />
                         @Html.Icon("search", 18)
                     </span>
                 </label>
-                <button type="submit" class="av-btn av-btn--primary admin-filters__submit">@T("Tìm kiếm", "Search")</button>
+                <details class="av-filter-pop @(Model.ActiveFilterCount > 0 ? "has-active" : null)">
+                    <summary class="av-btn av-btn--outline" title="@T("Lọc theo trạng thái, ngày đặt, chuyến bay, hạng vé, thanh toán", "Filter by status, booking date, flight, cabin, payment")" aria-label="@T("Bộ lọc đặt chỗ nâng cao", "Advanced booking filters")">
+                        <span aria-hidden="true">•••</span>
+                        @if (Model.ActiveFilterCount > 0)
+                        {
+                            <span class="av-filter-pop__count">@Model.ActiveFilterCount</span>
+                        }
+                    </summary>
+                    <div class="av-filter-pop__panel">
+                        <div class="av-filter-pop__head">
+                            <strong>@T("Lọc đặt chỗ & vé", "Filter bookings & tickets")</strong>
+                            <span class="av-caption">@T("Lọc theo trạng thái, ngày đặt, chuyến bay, hạng vé hoặc phương thức thanh toán", "Filter by status, date, flight, cabin or payment method")</span>
+                        </div>
+
+                        <div class="av-filter-pop__grid">
+                            <label class="av-field">
+                                <span class="av-label">@T("Trạng thái đặt chỗ", "Booking status")</span>
+                                <span class="av-control av-control--choice">
+                                    <select name="trangThai">
+                                        <option value="">@T("Tất cả trạng thái", "All statuses")</option>
+                                        @foreach (var opt in Model.StatusOptions)
+                                        {
+                                            <option value="@opt.Value" selected="@(string.Equals(opt.Value, Model.TrangThai, StringComparison.OrdinalIgnoreCase))">@opt.Label</option>
+                                        }
+                                    </select>
+                                    @Html.Icon("chevron-down", 16)
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Chuyến bay", "Flight")</span>
+                                <span class="av-control av-control--choice">
+                                    <select name="chuyenBay">
+                                        <option value="">@T("Tất cả chuyến bay", "All flights")</option>
+                                        @foreach (var opt in Model.FlightOptions)
+                                        {
+                                            <option value="@opt.Value" selected="@(string.Equals(opt.Value, Model.ChuyenBay, StringComparison.OrdinalIgnoreCase))">@opt.Label</option>
+                                        }
+                                    </select>
+                                    @Html.Icon("chevron-down", 16)
+                                </span>
+                            </label>
+                        </div>
+
+                        <div class="av-filter-pop__grid">
+                            <label class="av-field">
+                                <span class="av-label">@T("Đặt từ ngày", "Booked from")</span>
+                                <span class="av-control" data-date-picker>
+                                    <input type="date" name="tuNgay" value="@Model.TuNgay" />
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Đến ngày", "Booked to")</span>
+                                <span class="av-control" data-date-picker>
+                                    <input type="date" name="denNgay" value="@Model.DenNgay" />
+                                </span>
+                            </label>
+                        </div>
+
+                        <div class="av-filter-pop__grid">
+                            <label class="av-field">
+                                <span class="av-label">@T("Hạng vé", "Cabin class")</span>
+                                <span class="av-control av-control--choice">
+                                    <select name="hangVe">
+                                        <option value="">@T("Tất cả hạng vé", "All cabins")</option>
+                                        @foreach (var opt in Model.CabinOptions)
+                                        {
+                                            <option value="@opt.Value" selected="@(string.Equals(opt.Value, Model.HangVe, StringComparison.OrdinalIgnoreCase))">@opt.Label</option>
+                                        }
+                                    </select>
+                                    @Html.Icon("chevron-down", 16)
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Thanh toán", "Payment")</span>
+                                <span class="av-control av-control--choice">
+                                    <select name="phuongThuc">
+                                        <option value="">@T("Tất cả phương thức", "All methods")</option>
+                                        @foreach (var opt in Model.MethodOptions)
+                                        {
+                                            <option value="@opt.Value" selected="@(string.Equals(opt.Value, Model.PhuongThuc, StringComparison.OrdinalIgnoreCase))">@opt.Label</option>
+                                        }
+                                    </select>
+                                    @Html.Icon("chevron-down", 16)
+                                </span>
+                            </label>
+                        </div>
+
+                        <div class="av-filter-pop__foot">
+                            <a class="av-btn av-btn--ghost av-btn--sm" asp-action="Bookings">@T("Đặt lại", "Reset")</a>
+                            <button type="submit" class="av-btn av-btn--primary av-btn--sm">@T("Áp dụng bộ lọc", "Apply filters")</button>
+                        </div>
+                    </div>
+                </details>
+                <button type="submit" class="av-btn av-btn--primary">@T("Tìm kiếm", "Search")</button>
+                @if (Model.HasAnyFilter)
+                {
+                    <a class="av-btn av-btn--ghost" asp-action="Bookings">@T("Xóa lọc", "Clear")</a>
+                }
             </form>
+            @if (Model.ActiveFilterCount > 0)
+            {
+                <div class="av-filter-chips">
+                    @if (Model.TrangThai.Length > 0)
+                    {
+                        var stLabel = Model.StatusOptions.FirstOrDefault(x => string.Equals(x.Value, Model.TrangThai, StringComparison.OrdinalIgnoreCase)).Label ?? Model.TrangThai;
+                        <span class="av-badge av-badge--info">@T("Trạng thái", "Status"): @stLabel</span>
+                    }
+                    @if (Model.TuNgay.Length > 0)
+                    {
+                        <span class="av-badge av-badge--neutral">@T("Từ", "From"): @Model.TuNgay</span>
+                    }
+                    @if (Model.DenNgay.Length > 0)
+                    {
+                        <span class="av-badge av-badge--neutral">@T("Đến", "To"): @Model.DenNgay</span>
+                    }
+                    @if (Model.ChuyenBay.Length > 0)
+                    {
+                        <span class="av-badge av-badge--info">@T("Chuyến bay", "Flight"): @Model.ChuyenBay</span>
+                    }
+                    @if (Model.HangVe.Length > 0)
+                    {
+                        var cLabel = Model.CabinOptions.FirstOrDefault(x => string.Equals(x.Value, Model.HangVe, StringComparison.OrdinalIgnoreCase)).Label ?? Model.HangVe;
+                        <span class="av-badge av-badge--warning">@cLabel</span>
+                    }
+                    @if (Model.PhuongThuc.Length > 0)
+                    {
+                        var mLabel = Model.MethodOptions.FirstOrDefault(x => string.Equals(x.Value, Model.PhuongThuc, StringComparison.OrdinalIgnoreCase)).Label ?? Model.PhuongThuc;
+                        <span class="av-badge av-badge--neutral">@mLabel</span>
+                    }
+                </div>
+            }
+            @if (Model.TotalCount > 0)
+            {
+                var startItem = ((Model.Page - 1) * Model.PageSize) + 1;
+                var endItem = Math.Min(Model.TotalCount, startItem + Model.DatVes.Count - 1);
+                <p class="av-caption" style="margin:0">
+                    @T($"Hiển thị {startItem}–{endItem} trong tổng {Model.TotalCount} đặt chỗ · Trang {Model.Page}/{Model.TotalPages} ({Model.PageSize} đặt chỗ/trang)",
+                       $"Showing {startItem}–{endItem} of {Model.TotalCount} bookings · Page {Model.Page}/{Model.TotalPages} ({Model.PageSize} per page)")
+                </p>
+            }
         </div>
     </section>
 
@@ -135,7 +274,7 @@
                             </div>
                         </div>
                         <div>
-                            <a asp-controller="VnpayManager" asp-action="Index" asp-route-q="@booking.MaDatVe" asp-route-kenh="qr"
+                            <a asp-controller="PaymentLedger" asp-action="Index" asp-route-q="@booking.MaDatVe" asp-route-kenh="qr"
                                class="av-btn av-btn--primary">@Html.Icon("check", 17) @T("Đối soát khoản thu", "Reconcile collection")</a>
                         </div>
                     }
@@ -178,5 +317,57 @@
                 </section>
             </div>
         </article>
+    }
+
+    @if (Model.TotalPages > 1)
+    {
+        <nav class="booking-pagination" aria-label="@T("Phân trang danh sách đặt chỗ", "Booking list pagination")">
+            @if (Model.Page > 1)
+            {
+                <a class="av-btn av-btn--outline av-btn--sm" asp-action="Bookings"
+                   asp-route-q="@Model.TuKhoa"
+                   asp-route-trangThai="@(Model.TrangThai.Length > 0 ? Model.TrangThai : null)"
+                   asp-route-tuNgay="@(Model.TuNgay.Length > 0 ? Model.TuNgay : null)"
+                   asp-route-denNgay="@(Model.DenNgay.Length > 0 ? Model.DenNgay : null)"
+                   asp-route-chuyenBay="@(Model.ChuyenBay.Length > 0 ? Model.ChuyenBay : null)"
+                   asp-route-hangVe="@(Model.HangVe.Length > 0 ? Model.HangVe : null)"
+                   asp-route-phuongThuc="@(Model.PhuongThuc.Length > 0 ? Model.PhuongThuc : null)"
+                   asp-route-trang="@(Model.Page - 1)">
+                    @Html.Icon("chevron-left", 15)
+                    <span>@T("Trang trước", "Previous")</span>
+                </a>
+            }
+            <div class="booking-pagination__pages">
+                @for (var p = 1; p <= Model.TotalPages; p++)
+                {
+                    <a class="av-btn av-btn--sm @(p == Model.Page ? "av-btn--primary" : "av-btn--outline")"
+                       aria-current="@(p == Model.Page ? "page" : null)"
+                       asp-action="Bookings"
+                       asp-route-q="@Model.TuKhoa"
+                       asp-route-trangThai="@(Model.TrangThai.Length > 0 ? Model.TrangThai : null)"
+                       asp-route-tuNgay="@(Model.TuNgay.Length > 0 ? Model.TuNgay : null)"
+                       asp-route-denNgay="@(Model.DenNgay.Length > 0 ? Model.DenNgay : null)"
+                       asp-route-chuyenBay="@(Model.ChuyenBay.Length > 0 ? Model.ChuyenBay : null)"
+                       asp-route-hangVe="@(Model.HangVe.Length > 0 ? Model.HangVe : null)"
+                       asp-route-phuongThuc="@(Model.PhuongThuc.Length > 0 ? Model.PhuongThuc : null)"
+                       asp-route-trang="@p">@p</a>
+                }
+            </div>
+            @if (Model.Page < Model.TotalPages)
+            {
+                <a class="av-btn av-btn--outline av-btn--sm" asp-action="Bookings"
+                   asp-route-q="@Model.TuKhoa"
+                   asp-route-trangThai="@(Model.TrangThai.Length > 0 ? Model.TrangThai : null)"
+                   asp-route-tuNgay="@(Model.TuNgay.Length > 0 ? Model.TuNgay : null)"
+                   asp-route-denNgay="@(Model.DenNgay.Length > 0 ? Model.DenNgay : null)"
+                   asp-route-chuyenBay="@(Model.ChuyenBay.Length > 0 ? Model.ChuyenBay : null)"
+                   asp-route-hangVe="@(Model.HangVe.Length > 0 ? Model.HangVe : null)"
+                   asp-route-phuongThuc="@(Model.PhuongThuc.Length > 0 ? Model.PhuongThuc : null)"
+                   asp-route-trang="@(Model.Page + 1)">
+                    <span>@T("Trang sau", "Next")</span>
+                    @Html.Icon("chevron-right", 15)
+                </a>
+            }
+        </nav>
     }
 </div>

@@ -31,7 +31,7 @@ public sealed class DatVeConfiguration : IEntityTypeConfiguration<DatVe>
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("CK_DatVe_TongTien", "\"TongTien\" >= 0");
-            t.HasCheckConstraint("CK_DatVe_GiamGia", "\"GiamGia\" BETWEEN 0 AND \"PhiDichVu\"");
+            t.HasCheckConstraint("CK_DatVe_GiamGia", "\"GiamGia\" >= 0");
             t.HasCheckConstraint("CK_DatVe_DonViTienTe", "\"DonViTienTe\" ~ '^[A-Z]{3}$'");
             t.HasCheckConstraint("CK_DatVe_Phi", "\"ThuePhi\" >= 0 AND \"PhiDichVu\" >= 0 AND \"PhiHanhLy\" >= 0");
             t.HasCheckConstraint("CK_DatVe_TrangThai", "\"TrangThai\" IN ('ChoThanhToan', 'DaXacNhan', 'DaHuy', 'HetHan', 'HoanTien')");

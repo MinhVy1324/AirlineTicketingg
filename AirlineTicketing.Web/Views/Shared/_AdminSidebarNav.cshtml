@@ -1,0 +1,20 @@
+@model string
+<nav class="admin-nav" aria-label="@T("Mục quản trị", "Administration sections")">
+    @foreach (var group in AdminNav.Groups)
+    {
+        <div class="admin-nav__group">
+            <span class="admin-nav__group-title">@group.DisplayLabel</span>
+            @foreach (var item in group.Items)
+            {
+                var isActive = string.Equals(Model, item.Key, StringComparison.OrdinalIgnoreCase);
+                <a class="admin-nav__item @(isActive ? "is-active" : null)"
+                   href="@item.Href"
+                   aria-label="@item.DisplayLabel" title="@item.DisplayLabel"
+                   aria-current="@(isActive ? "page" : null)">
+                    <span class="admin-nav__icon">@Html.Icon(item.Icon, 18)</span>
+                    <span>@item.DisplayLabel</span>
+                </a>
+            }
+        </div>
+    }
+</nav>

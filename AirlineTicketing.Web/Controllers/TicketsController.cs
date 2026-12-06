@@ -81,7 +81,8 @@ public class TicketsController(
         var selected = current.FirstOrDefault(b => b.MaDatVe == pnrCode) ?? current.FirstOrDefault();
         var items = current.Select(b => ToListItem(b, b.Id == selected?.Id, active) with
         {
-            ActionHref = Url.Action(nameof(Index), new { tab = activeTab, pnr = b.MaDatVe, q = search, date })
+            ActionHref = "#ticket-pass-" + b.MaDatVe,
+            DetailHref = Url.Action(nameof(Index), new { tab = activeTab, pnr = b.MaDatVe, q = search, date }) + "#ticket-detail"
         }).ToList();
         var detail = selected is null ? null : ToDetail(selected, await cauHinhHeThong.LayChinhSachAsync(cancellationToken));
 
@@ -424,7 +425,7 @@ public class TicketsController(
             UpdatedAtText = updatedAt,
             DetailCode = sel.MaYeuCau,
             DetailPnr = sel.DatVe?.MaDatVe ?? "—",
-            DetailPassenger = selVe?.HanhKhach?.HoTen ?? sel.DatVe?.KhachHang?.HoTen ?? "—",
+            DetailPassenger = (selVe?.HanhKhach?.HoTen ?? sel.DatVe?.KhachHang?.HoTen)?.ToUpperInvariant() ?? "—",
             DetailTicketNumber = selVe?.MaVe ?? "—",
             DetailStatusText = ReqStatusText(sel.TrangThai),
             DetailStatusTone = ReqTone(sel.TrangThai),
@@ -501,7 +502,9 @@ public class TicketsController(
             NoteText: note,
             NoteTone: statusTone,
             IsSelected: selected,
-            ActionText: T("Xem đặt chỗ", "View booking"));
+            ActionText: T("Xem vé", "View ticket"),
+            Passes: BoardingPassBuilder.FromBooking(b),
+            CanDownloadPdf: b.TrangThai == TrangThaiDatVe.DaXacNhan && !FlightDisruptionService.NeedsAttention(b));
     }
 
     private static (string text, string tone) StatusFor(DatVe b) => b.TrangThai switch
@@ -520,7 +523,7 @@ public class TicketsController(
         var f = ve?.ChuyenBay;
         var flight = f is null ? EmptyFlight() : ToOffer(f, ve!, chinhSach);
         var paid = b.ThanhToans.Where(t => t.TrangThai == TrangThaiThanhToan.ThanhCong
-            && !VnpayBookingService.IsRefundOnly(t)).Sum(t => t.SoTien);
+            && !PaymentReconciliationService.IsRefundOnly(t)).Sum(t => t.SoTien);
         var paymentText = paid > 0
             ? T($"Đã thanh toán · {Money.Vnd(paid)}", $"Paid · {Money.Vnd(paid)}")
             : T("Chưa thanh toán", "Unpaid");
@@ -529,10 +532,12 @@ public class TicketsController(
 
         return new TicketDetailViewModel
         {
+            Invoice = new InvoiceDetail(b, b.ThanhToans.Where(t => t.TrangThai == TrangThaiThanhToan.ThanhCong
+                && t.DonViTienTe == b.DonViTienTe && !PaymentReconciliationService.IsRefundOnly(t)).ToArray()),
             Journey = JourneyBookingBuilder.UsesJourney(b) ? JourneyBookingBuilder.FromBooking(b) : null,
             Flight = flight,
             Pnr = b.MaDatVe,
-            PassengerName = ve?.HanhKhach?.HoTen ?? b.KhachHang?.HoTen ?? T("Hành khách", "Passenger"),
+            PassengerName = (ve?.HanhKhach?.HoTen ?? b.KhachHang?.HoTen)?.ToUpperInvariant() ?? T("Hành khách", "Passenger"),
             SeatCode = string.IsNullOrWhiteSpace(ve?.SoGhe) ? T("Chưa chọn", "Not selected") : ve.SoGhe,
             TicketNumber = string.IsNullOrWhiteSpace(ve?.MaVe) ? T("Chưa phát hành", "Not issued") : ve.MaVe,
             BaggageText = $"{T(FlightMapping.CabinBaggage, "12 kg carry-on")} · {T(FlightMapping.CheckedBaggage, "23 kg checked")}",
@@ -543,6 +548,7 @@ public class TicketsController(
             ServiceFee = b.PhiDichVu - b.GiamGia,
             ExtraBaggageFee = 0m,
             NeedsScheduleSupport = disrupted,
+            Passes = BoardingPassBuilder.FromBooking(b),
             Disruptions = b.BienDongs.OrderBy(x => x.NgayXuLy != null).ThenByDescending(x => x.NgayTao).ThenByDescending(x => x.Id)
                 .Take(8).Select(x => new FlightDisruptionNotice(x.Id,
                     $"{x.SoHieuCu} · {(x.BiHuy ? T("Chuyến bị hủy", "Flight cancelled") : T("Thay đổi lịch bay", "Schedule change"))}",
@@ -601,7 +607,7 @@ public class TicketsController(
     /// <summary>Chủ vé (theo mã khách hàng/email), nhân viên, hoặc phiên vừa đặt chỗ.</summary>
     private bool CoQuyenXemVe(DatVe booking)
     {
-        if (User.IsInRole(AppRoles.Admin) || User.IsInRole(AppRoles.Manager)) return true;
+        if (User.CanManage(QuyenQuanLy.VanHanh)) return true;
 
         var khachHangId = User.KhachHangId();
         if (khachHangId.HasValue && booking.KhachHangId == khachHangId.Value) return true;

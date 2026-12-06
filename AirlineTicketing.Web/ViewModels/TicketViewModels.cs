@@ -16,7 +16,32 @@ public sealed record TicketListItem(
     string NoteTone,
     bool IsSelected = false,
     string? ActionText = null,
-    string? ActionHref = null);
+    string? ActionHref = null,
+    string? DetailHref = null,
+    IReadOnlyList<BoardingPassItem>? Passes = null,
+    bool CanDownloadPdf = false);
+
+/// <summary>Một thẻ vé (boarding pass) cho từng hành khách trên từng chặng bay.</summary>
+public sealed record BoardingPassItem(
+    string Pnr,
+    string PassengerName,
+    string PassengerType,
+    string FlightNumber,
+    string FromCode,
+    string FromCity,
+    string ToCode,
+    string ToCity,
+    string DateText,
+    string DepartTime,
+    string ArriveTime,
+    string DurationText,
+    string Cabin,
+    bool IsBusiness,
+    string Seat,
+    string Baggage,
+    string TicketNumber,
+    string StatusText,
+    string StatusTone);
 
 public sealed class TicketsViewModel
 {
@@ -30,6 +55,7 @@ public sealed class TicketsViewModel
 
 public sealed class TicketDetailViewModel
 {
+    public InvoiceDetail? Invoice { get; init; }
     public JourneyBookingViewModel? Journey { get; init; }
     public FlightOffer Flight { get; init; } = null!;
     public string Pnr { get; init; } = "AV8K2M";
@@ -46,6 +72,7 @@ public sealed class TicketDetailViewModel
     public bool CanManage { get; init; } = true;
     public bool NeedsScheduleSupport { get; init; }
     public IReadOnlyList<FlightDisruptionNotice> Disruptions { get; init; } = [];
+    public IReadOnlyList<BoardingPassItem> Passes { get; init; } = [];
 
     /// <summary>Vé đã phát hành nên có thể tải PDF và gửi lại qua email.</summary>
     public bool HasIssuedTicket { get; init; }
@@ -126,6 +153,9 @@ public sealed class LookupResultViewModel
 {
     public bool NeedsScheduleSupport { get; init; }
     public IReadOnlyList<string> JourneyRows { get; init; } = [];
+    public IReadOnlyList<BoardingPassItem> Passes { get; init; } = [];
+    public int PassengerCount { get; init; }
+    public bool CanDownloadPdf { get; init; }
     public string Pnr { get; init; } = "AV8K2M";
     public string BookingStatus { get; init; } = string.Empty;
     public string PaymentStatus { get; init; } = string.Empty;

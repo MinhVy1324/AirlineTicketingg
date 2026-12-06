@@ -1,6 +1,7 @@
 @{
+    var isAdmin = User.IsInRole(AppRoles.Admin);
     var activeNav = ViewData["ManagerNav"] as string ?? "overview";
-    var crumb = ManagerNav.LabelFor(activeNav);
+    var crumb = isAdmin ? AdminNav.LabelFor(activeNav) : ManagerNav.LabelFor(activeNav);
 }
 <!DOCTYPE html>
 <html lang="@UiLanguage.Code">
@@ -26,11 +27,11 @@
 
         <aside id="staff-navigation" class="admin-side" aria-label="@T("Điều hành vận hành", "Operations")">
             <div class="admin-side__top">
-                <a class="admin-brand" href="/quan-ly">
+                <a class="admin-brand" href="@(isAdmin ? "/admin" : AppRoles.HomePathFor(User))" aria-label="AeroViet">
                     <span class="admin-brand__mark">@Html.Icon("plane", 20)</span>
                     <span class="admin-brand__text">
                         <strong>AeroViet</strong>
-                        <span>@T(ManagerNav.WorkspaceName, "Flight operations")</span>
+                        <span>@(isAdmin ? T("Quản trị hệ thống", "System administration") : T(ManagerNav.WorkspaceName, "Flight operations"))</span>
                     </span>
                 </a>
 
@@ -39,23 +40,31 @@
                 </button>
             </div>
 
-            <nav class="admin-nav" aria-label="@T("Mục điều hành", "Operations sections")">
-                @foreach (var item in ManagerNav.Items)
-                {
-                    var isActive = activeNav == item.Key;
-                    <a class="admin-nav__item @(isActive ? "is-active" : null)"
-                       href="@item.Href"
-                       aria-current="@(isActive ? "page" : null)">
-                        <span class="admin-nav__icon">@Html.Icon(item.Icon, 18)</span>
-                        <span>@item.DisplayLabel</span>
-                    </a>
-                }
-            </nav>
+            @if (isAdmin)
+            {
+                <partial name="_AdminSidebarNav" model="activeNav" />
+            }
+            else
+            {
+                <nav class="admin-nav" aria-label="@T("Mục điều hành", "Operations sections")">
+                    @foreach (var item in ManagerNav.Items.Where(x => User.CanManage(x.Permission)))
+                    {
+                        var isActive = activeNav == item.Key;
+                        <a class="admin-nav__item @(isActive ? "is-active" : null)"
+                           href="@item.Href"
+                           aria-label="@item.DisplayLabel" title="@item.DisplayLabel"
+                           aria-current="@(isActive ? "page" : null)">
+                            <span class="admin-nav__icon">@Html.Icon(item.Icon, 18)</span>
+                            <span>@item.DisplayLabel</span>
+                        </a>
+                    }
+                </nav>
 
-            <div class="admin-side__scope" role="note">
-                <p class="admin-side__scope-title">@T(ManagerNav.ScopeTitle, "Operations permissions")</p>
-                <p class="admin-side__scope-text">@T(ManagerNav.ScopeText, "Permission grants and security settings are managed by administrators.")</p>
-            </div>
+                <div class="admin-side__scope" role="note">
+                    <p class="admin-side__scope-title">@T(ManagerNav.ScopeTitle, "Operations permissions")</p>
+                    <p class="admin-side__scope-text">@T(ManagerNav.ScopeText, "Permission grants and security settings are managed by administrators.")</p>
+                </div>
+            }
 
             <p class="admin-side__foot">
                 @T("Phiên bản 1.0 · Dữ liệu theo hệ thống.", "Version 1.0 · Live system data.")<br />
@@ -65,12 +74,15 @@
 
         <div class="admin-main">
             <header class="admin-topbar">
+                <button type="button" class="admin-topbar__menu manager-rail-toggle" data-manager-rail hidden
+                        aria-label="@T("Thu gọn thanh điều hướng", "Collapse sidebar")"
+                        aria-expanded="true" aria-controls="staff-navigation">@Html.Icon("menu", 20)</button>
                 <button type="button" class="admin-topbar__menu" data-staff-nav-open aria-label="@T("Mở điều hướng", "Open navigation")" aria-expanded="false" aria-controls="staff-navigation">
                     @Html.Icon("menu", 20)
                 </button>
 
                 <nav class="admin-crumb" aria-label="@T("Đường dẫn", "Breadcrumb")">
-                    <a href="/quan-ly">@T("Quản lý", "Operations")</a>
+                    <a href="@(isAdmin ? "/admin" : AppRoles.HomePathFor(User))">@(isAdmin ? "Admin" : T("Quản lý", "Operations"))</a>
                     <span class="admin-crumb__sep" aria-hidden="true">/</span>
                     <span class="admin-crumb__current">@crumb</span>
                 </nav>
@@ -91,7 +103,7 @@
                     <span class="admin-avatar">@User.Initials()</span>
                     <span class="admin-topbar__name">
                         <strong>@User.DisplayName()</strong>
-                        <span>@T("Quản lý vận hành", "Operations manager")</span>
+                        <span>@(User.IsInRole(AppRoles.Admin) ? "Admin" : "Manager")</span>
                     </span>
                     <a class="av-link av-link--sm" href="/dang-xuat">@T("Đăng xuất", "Sign out")</a>
                 </div>

@@ -13,6 +13,7 @@ using AirlineTicketing.Web.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Primitives;
 using static AirlineTicketing.Web.Infrastructure.UiLanguage;
 
 namespace AirlineTicketing.Web.Controllers;
@@ -316,16 +317,156 @@ public class ManagerController(
     private static string PercentText(decimal percent) =>
         percent.ToString("0.0", ViCulture) + "%";
 
+    [HttpGet("/quan-ly/tau-bay")]
+    public async Task<IActionResult> Aircraft(int? id, string? q, [FromQuery(Name = "tao-moi")] string? taoMoi, CancellationToken ct)
+    {
+        var all = await dbContext.MayBays.AsNoTracking().OrderBy(a => a.MaMayBay).ToListAsync(ct);
+        var needle = (q ?? string.Empty).Trim();
+        var filtered = string.IsNullOrWhiteSpace(needle)
+            ? all
+            : all.Where(a =>
+                a.MaMayBay.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || a.TenMayBay.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                || a.HangSanXuat.Contains(needle, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        var isNew = string.Equals(taoMoi, "1", StringComparison.OrdinalIgnoreCase) || id == 0;
+        var selected = isNew
+            ? null
+            : id.HasValue
+                ? all.FirstOrDefault(a => a.Id == id.Value)
+                : filtered.FirstOrDefault() ?? all.FirstOrDefault();
+
+        var rows = filtered.Select(a =>
+        {
+            var biz = AircraftSeatLayout.CountBusinessSeats(a.GheThuongGia, a.SoGhe);
+            return new ManagerAircraftRow(
+                a.Id,
+                a.MaMayBay,
+                a.TenMayBay,
+                a.HangSanXuat,
+                a.SoGhe,
+                biz,
+                Math.Max(0, a.SoGhe - biz),
+                AircraftSeatLayout.SummarizeBusinessSeats(a.GheThuongGia, a.SoGhe),
+                a.NamKhaiThac,
+                a.DangHoatDong,
+                selected?.Id == a.Id);
+        }).ToArray();
+
+        return View(new ManagerAircraftViewModel
+        {
+            Query = needle,
+            Rows = rows,
+            SelectedId = selected?.Id ?? 0,
+            Code = selected?.MaMayBay ?? string.Empty,
+            Name = selected?.TenMayBay ?? string.Empty,
+            Manufacturer = selected?.HangSanXuat ?? string.Empty,
+            TotalSeats = selected?.SoGhe ?? 180,
+            EntryYear = selected?.NamKhaiThac,
+            IsActive = selected?.DangHoatDong ?? true,
+            SeatEditor = AircraftSeatEditorViewModel.FromAircraft(selected, "input[name='SoGhe']"),
+            Message = TempData["AircraftMessage"] as string,
+            MessageTone = TempData["AircraftTone"] as string ?? "info"
+        });
+    }
+
+    [HttpPost("/quan-ly/tau-bay")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Aircraft(IFormCollection form, CancellationToken ct)
+    {
+        var id = ParseInt(form["id"]);
+        var ma = (form["MaMayBay"].ToString() ?? string.Empty).Trim().ToUpperInvariant();
+        var ten = (form["TenMayBay"].ToString() ?? string.Empty).Trim();
+        var hang = (form["HangSanXuat"].ToString() ?? string.Empty).Trim();
+        var soGhe = ParseInt(form["SoGhe"]);
+        var namRaw = new string((form["NamKhaiThac"].ToString() ?? string.Empty).Where(char.IsDigit).ToArray());
+        var namKhaiThac = int.TryParse(namRaw, out var parsedYear) && parsedYear >= 1950 ? parsedYear : (int?)null;
+        var dangHoatDong = !string.Equals(form["TrangThai"].ToString(), "BaoTri", StringComparison.OrdinalIgnoreCase);
+
+        if (string.IsNullOrWhiteSpace(ma) || string.IsNullOrWhiteSpace(ten) || soGhe <= 0 || soGhe > 600)
+        {
+            TempData["AircraftMessage"] = T("Mã tàu bay, tên tàu bay và số ghế (1–600) là bắt buộc.", "Aircraft code, name and seat count (1–600) are required.");
+            TempData["AircraftTone"] = "danger";
+            return RedirectToAction(nameof(Aircraft), new { id = id > 0 ? id : (int?)null, taoMoi = id <= 0 ? "1" : null });
+        }
+
+        if (await dbContext.MayBays.AnyAsync(a => a.MaMayBay == ma && a.Id != id, ct))
+        {
+            TempData["AircraftMessage"] = T($"Mã tàu bay {ma} đã tồn tại.", $"Aircraft code {ma} already exists.");
+            TempData["AircraftTone"] = "danger";
+            return RedirectToAction(nameof(Aircraft), new { id = id > 0 ? id : (int?)null });
+        }
+
+        MayBay entity;
+        if (id > 0)
+        {
+            var found = await dbContext.MayBays.FirstOrDefaultAsync(a => a.Id == id, ct);
+            if (found is null)
+            {
+                TempData["AircraftMessage"] = T("Không tìm thấy tàu bay cần cập nhật.", "Aircraft not found.");
+                TempData["AircraftTone"] = "danger";
+                return RedirectToAction(nameof(Aircraft));
+            }
+
+            if (soGhe < found.SoGhe)
+            {
+                var maxUsage = await dbContext.Ves.AsNoTracking()
+                    .Where(v => v.ChuyenBay.MayBayId == found.Id && v.SoGhe != ""
+                        && (v.TrangThai == TrangThaiVe.TamGiu || v.TrangThai == TrangThaiVe.DaPhatHanh))
+                    .GroupBy(v => v.ChuyenBayId)
+                    .Select(g => g.Count())
+                    .OrderByDescending(c => c)
+                    .FirstOrDefaultAsync(ct);
+                if (soGhe < maxUsage)
+                {
+                    TempData["AircraftMessage"] = T($"Không thể giảm sức chứa xuống {soGhe} ghế vì đã có chuyến bán/giữ {maxUsage} ghế.",
+                        $"Cannot reduce capacity to {soGhe} seats because a flight already has {maxUsage} sold/held seats.");
+                    TempData["AircraftTone"] = "danger";
+                    return RedirectToAction(nameof(Aircraft), new { id = found.Id });
+                }
+            }
+
+            entity = found;
+        }
+        else
+        {
+            entity = new MayBay();
+            dbContext.MayBays.Add(entity);
+        }
+
+        entity.MaMayBay = ma;
+        entity.TenMayBay = ten;
+        entity.HangSanXuat = string.IsNullOrWhiteSpace(hang) ? "Airbus" : hang;
+        entity.SoGhe = soGhe;
+        entity.NamKhaiThac = namKhaiThac;
+        entity.DangHoatDong = dangHoatDong;
+        entity.GheThuongGia = form.ContainsKey("GheThuongGia")
+            ? AircraftSeatLayout.NormalizeForStorage(form["GheThuongGia"].ToString(), soGhe)
+            : AircraftSeatLayout.NormalizeForStorage(entity.GheThuongGia, soGhe);
+
+        await dbContext.SaveChangesAsync(ct);
+
+        var bizCount = AircraftSeatLayout.CountBusinessSeats(entity.GheThuongGia, entity.SoGhe);
+        TempData["AircraftMessage"] = T(
+            $"Đã lưu tàu bay {entity.MaMayBay} ({entity.SoGhe} ghế · {bizCount} ghế Thương gia giá 200%).",
+            $"Saved aircraft {entity.MaMayBay} ({entity.SoGhe} seats · {bizCount} Business seats at 200%).");
+        TempData["AircraftTone"] = "success";
+        return RedirectToAction(nameof(Aircraft), new { id = entity.Id });
+    }
+
     [HttpGet("/quan-ly/lich-bay")]
     public async Task<IActionResult> Schedules(
         string? ngay,
         string? tuyen,
         [FromQuery(Name = "trang-thai")] string? trangThai,
-        int? chon,
-        [FromQuery(Name = "hop-thoai")] string? hopThoai,
-        [FromQuery(Name = "tao-moi")] string? taoMoi,
-        CancellationToken cancellationToken)
+        string? gio,
+        int trang = 1,
+        int? chon = null,
+        [FromQuery(Name = "hop-thoai")] string? hopThoai = null,
+        [FromQuery(Name = "tao-moi")] string? taoMoi = null,
+        CancellationToken cancellationToken = default)
     {
+        const int pageSize = 25;
         var date = FlightMapping.TryParseDate(ngay, out var parsedDate)
             ? parsedDate
             : DateOnly.FromDateTime(FlightMapping.ToVietnamTime(DateTimeOffset.UtcNow).DateTime);
@@ -339,7 +480,18 @@ public class ManagerController(
         var airlines = await danhMuc.LayHangHangKhongAsync(true, cancellationToken);
 
         var routeId = ResolveRouteId(routes, tuyen);
-        var flights = await chuyenBay.LayLichBayAsync(date, routeId, trangThai, cancellationToken);
+        var allFlights = await chuyenBay.LayLichBayAsync(date, routeId, trangThai, cancellationToken);
+        var timeSlot = NormalizeScheduleTimeSlot(gio);
+        var flights = string.IsNullOrEmpty(timeSlot)
+            ? allFlights
+            : allFlights.Where(item => MatchesScheduleTimeSlot(FlightMapping.ToVietnamTime(item.GioKhoiHanh).Hour, timeSlot)).ToArray();
+
+        var totalCount = flights.Count;
+        var totalPages = Math.Max(1, (totalCount + pageSize - 1) / pageSize);
+        var page = Math.Clamp(trang, 1, totalPages);
+        var pageFlights = flights.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
+        var startItem = totalCount == 0 ? 0 : ((page - 1) * pageSize) + 1;
+        var endItem = totalCount == 0 ? 0 : Math.Min(totalCount, startItem + pageFlights.Length - 1);
 
         var isNew = string.Equals(taoMoi, "1", StringComparison.OrdinalIgnoreCase)
             || string.Equals(taoMoi, "true", StringComparison.OrdinalIgnoreCase);
@@ -349,9 +501,25 @@ public class ManagerController(
         {
             selected = chon is > 0
                 ? await chuyenBay.LayChuyenBayAsync(chon.Value, cancellationToken)
-                : flights.FirstOrDefault();
+                : pageFlights.FirstOrDefault();
 
-            selected ??= flights.FirstOrDefault();
+            selected ??= pageFlights.FirstOrDefault();
+        }
+
+        string ScheduleRowHref(int id)
+        {
+            var qs = new Dictionary<string, string?>
+            {
+                ["ngay"] = dateText,
+                ["tuyen"] = string.IsNullOrWhiteSpace(tuyen) ? null : tuyen,
+                ["trang-thai"] = string.IsNullOrWhiteSpace(trangThai) ? null : trangThai,
+                ["gio"] = string.IsNullOrEmpty(timeSlot) ? null : timeSlot,
+                ["trang"] = page > 1 ? page.ToString(CultureInfo.InvariantCulture) : null,
+                ["chon"] = id.ToString(CultureInfo.InvariantCulture)
+            };
+            return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+                "/quan-ly/lich-bay",
+                qs.Where(p => !string.IsNullOrWhiteSpace(p.Value))!);
         }
 
         var model = new ManagerSchedulesViewModel
@@ -365,7 +533,7 @@ public class ManagerController(
                     : AllText,
             AirlineStatusValue = string.IsNullOrWhiteSpace(trangThai) ? AllText : trangThai,
             ListTitle = T($"Lịch khai thác · {dateText}", $"Flight schedule · {dateText}"),
-            Rows = flights.Select(item => new ManagerScheduleRow(
+            Rows = pageFlights.Select(item => new ManagerScheduleRow(
                 $"{item.SoHieu} · {item.MaMayBay}",
                 $"{item.MaSanBayDi} → {item.MaSanBayDen}",
                 $"{FlightMapping.DisplayTime(item.GioKhoiHanh)}–{FlightMapping.DisplayTime(item.GioHaCanh)}",
@@ -375,17 +543,29 @@ public class ManagerController(
                 Money.Vnd(item.GiaCoBan),
                 item.Id == selected?.Id,
                 item.Id,
-                $"/quan-ly/lich-bay?ngay={Uri.EscapeDataString(dateText)}&chon={item.Id}")).ToArray(),
-            ResultText = T($"{flights.Count} chuyến trong ngày {dateText}", $"{flights.Count} flights on {dateText}"),
+                ScheduleRowHref(item.Id))).ToArray(),
+            ResultText = totalCount == 0
+                ? T($"Không có chuyến bay nào khớp bộ lọc ngày {dateText}", $"No flights match filters on {dateText}")
+                : T($"Hiển thị {startItem}–{endItem} trong tổng {totalCount} chuyến ngày {dateText} · Trang {page}/{totalPages}",
+                    $"Showing {startItem}–{endItem} of {totalCount} flights on {dateText} · Page {page}/{totalPages}"),
             RouteOptions = BuildRouteOptions(routes, routeId),
             StatusOptions = BuildStatusOptions(trangThai),
+            TimeOptions = BuildScheduleTimeOptions(timeSlot),
+            RouteQuery = string.IsNullOrWhiteSpace(tuyen) ? null : tuyen,
+            StatusQuery = string.IsNullOrWhiteSpace(trangThai) ? null : trangThai,
+            TimeQuery = string.IsNullOrEmpty(timeSlot) ? null : timeSlot,
+            Page = page,
+            TotalPages = totalPages,
+            TotalCount = totalCount,
+            PageSize = pageSize,
             EditorRouteOptions = routes.Select(item => new ManagerSelectOption(
                 item.Id.ToString(CultureInfo.InvariantCulture),
                 $"{item.SanBayDi.MaSanBay} → {item.SanBayDen.MaSanBay}",
                 item.Id == selected?.TuyenBayId)).ToArray(),
             EditorAircraftOptions = aircraft.Select(item => new ManagerSelectOption(
                 item.Id.ToString(CultureInfo.InvariantCulture),
-                T($"{item.MaMayBay} · {item.TenMayBay} ({item.SoGhe} ghế)", $"{item.MaMayBay} · {item.TenMayBay} ({item.SoGhe} seats)"),
+                T($"{item.MaMayBay} · {item.TenMayBay} ({item.SoGhe} ghế · {item.SoGheThuongGia} Thương gia)",
+                    $"{item.MaMayBay} · {item.TenMayBay} ({item.SoGhe} seats · {item.SoGheThuongGia} Business)"),
                 item.Id == selected?.MayBayId)).ToArray(),
             EditorAirlineOptions = airlines.Select(item => new ManagerSelectOption(
                 item.Id.ToString(CultureInfo.InvariantCulture),
@@ -411,16 +591,11 @@ public class ManagerController(
                 : ChuyenBayBUS.HienThiTrangThai(ParseStatus(selected.TrangThai)),
             Fares = selected is null
                 ? Array.Empty<ManagerFareRow>()
-                : new[]
-                {
-                    new ManagerFareRow(
-                        T("Phổ thông", "Economy"),
-                        selected.TongSoGhe.ToString(CultureInfo.InvariantCulture),
-                        (selected.SoGheDaBan + selected.SoGheDangGiu).ToString(CultureInfo.InvariantCulture),
-                        Money.Vnd(selected.GiaCoBan))
-                },
+                : BuildScheduleFares(selected, aircraft),
             EconomyPriceValue = selected is null ? string.Empty : Money.Vnd(selected.GiaCoBan),
-            BusinessPriceValue = "—",
+            BusinessPriceValue = selected is null
+                ? string.Empty
+                : Money.Vnd(decimal.Round(selected.GiaCoBan * AircraftSeatLayout.BusinessFareMultiplier, 0, MidpointRounding.AwayFromZero)),
             EditorNote = selected is null
                 ? "Giá cơ bản chưa gồm thuế/phí. Hệ thống kiểm tra trùng số hiệu và trùng lịch tàu bay trước khi lưu."
                 : $"Giá cơ bản chưa gồm thuế/phí. Số ghế đang giữ: {selected.SoGheDangGiu} · " +
@@ -438,6 +613,31 @@ public class ManagerController(
         }
 
         return View(model);
+    }
+
+    private static IReadOnlyList<ManagerFareRow> BuildScheduleFares(
+        ChuyenBayDTO selected,
+        IReadOnlyList<MayBayDTO> aircraftList)
+    {
+        var ac = aircraftList.FirstOrDefault(x => x.Id == selected.MayBayId);
+        var businessCapacity = ac?.SoGheThuongGia ?? AircraftSeatLayout.CountBusinessSeats(null, selected.TongSoGhe);
+        var economyCapacity = Math.Max(0, selected.TongSoGhe - businessCapacity);
+        var totalUsed = selected.SoGheDaBan + selected.SoGheDangGiu;
+        var businessPrice = decimal.Round(selected.GiaCoBan * AircraftSeatLayout.BusinessFareMultiplier, 0, MidpointRounding.AwayFromZero);
+
+        return new[]
+        {
+            new ManagerFareRow(
+                T("Phổ thông (Economy)", "Economy"),
+                economyCapacity.ToString(CultureInfo.InvariantCulture),
+                totalUsed.ToString(CultureInfo.InvariantCulture),
+                Money.Vnd(selected.GiaCoBan)),
+            new ManagerFareRow(
+                T("Thương gia (Business · 200%)", "Business · 200%"),
+                businessCapacity.ToString(CultureInfo.InvariantCulture),
+                "—",
+                Money.Vnd(businessPrice))
+        };
     }
 
     [HttpPost("/quan-ly/lich-bay")]
@@ -554,14 +754,132 @@ public class ManagerController(
     }
 
     [HttpGet("/quan-ly/dat-ve")]
-    public async Task<IActionResult> Bookings(string? q, CancellationToken cancellationToken) =>
-        View(new BookingAdminViewModel
+    public async Task<IActionResult> Bookings(
+        string? q,
+        string? trangThai,
+        string? tuNgay,
+        string? denNgay,
+        string? chuyenBay,
+        string? hangVe,
+        string? phuongThuc,
+        int trang = 1,
+        CancellationToken cancellationToken = default)
+    {
+        const int pageSize = 15;
+        var allRaw = await datVeBUS.DanhSachQuanLyAsync(q, gioiHan: 500, cancellationToken: cancellationToken);
+
+        var statusFilter = (trangThai ?? string.Empty).Trim();
+        var flightFilter = (chuyenBay ?? string.Empty).Trim().ToUpperInvariant();
+        var cabinFilter = (hangVe ?? string.Empty).Trim();
+        var methodFilter = (phuongThuc ?? string.Empty).Trim();
+
+        var normalizedFrom = string.Empty;
+        DateOnly? fromDate = null;
+        if (FlightMapping.TryParseDate(tuNgay, out var parsedFrom))
+        {
+            fromDate = parsedFrom;
+            normalizedFrom = parsedFrom.ToString("yyyy-MM-dd");
+        }
+
+        var normalizedTo = string.Empty;
+        DateOnly? toDate = null;
+        if (FlightMapping.TryParseDate(denNgay, out var parsedTo))
+        {
+            toDate = parsedTo;
+            normalizedTo = parsedTo.ToString("yyyy-MM-dd");
+        }
+
+        IEnumerable<DatVeDTO> filtered = allRaw;
+        if (statusFilter.Length > 0)
+        {
+            filtered = filtered.Where(b => string.Equals(b.TrangThai, statusFilter, StringComparison.OrdinalIgnoreCase));
+        }
+        if (fromDate.HasValue)
+        {
+            filtered = filtered.Where(b => DateOnly.FromDateTime(FlightMapping.ToVietnamTime(b.NgayDat).DateTime) >= fromDate.Value);
+        }
+        if (toDate.HasValue)
+        {
+            filtered = filtered.Where(b => DateOnly.FromDateTime(FlightMapping.ToVietnamTime(b.NgayDat).DateTime) <= toDate.Value);
+        }
+        if (flightFilter.Length > 0)
+        {
+            filtered = filtered.Where(b => b.Ves.Any(v => string.Equals(v.SoHieuChuyenBay, flightFilter, StringComparison.OrdinalIgnoreCase)));
+        }
+        if (cabinFilter.Length > 0)
+        {
+            var isBiz = string.Equals(cabinFilter, "ThuongGia", StringComparison.OrdinalIgnoreCase);
+            filtered = filtered.Where(b => b.Ves.Any(v =>
+            {
+                var ticketIsBiz = string.Equals(v.HangVe, "ThuongGia", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(v.HangVe, "Thương gia", StringComparison.OrdinalIgnoreCase);
+                return isBiz ? ticketIsBiz : !ticketIsBiz;
+            }));
+        }
+        if (methodFilter.Length > 0)
+        {
+            filtered = filtered.Where(b => b.ThanhToans.Any(p => string.Equals(p.PhuongThuc, methodFilter, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        var allMatching = filtered.ToArray();
+        var totalCount = allMatching.Length;
+        var totalPages = Math.Max(1, (totalCount + pageSize - 1) / pageSize);
+        var page = Math.Clamp(trang, 1, totalPages);
+        var pageItems = allMatching.Skip((page - 1) * pageSize).Take(pageSize).ToArray();
+
+        var flightOptions = allRaw
+            .SelectMany(b => b.Ves)
+            .Where(v => !string.IsNullOrWhiteSpace(v.SoHieuChuyenBay))
+            .Select(v => v.SoHieuChuyenBay.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(code => code, StringComparer.OrdinalIgnoreCase)
+            .Select(code => (code, code))
+            .ToArray();
+
+        var statusOptions = new (string Value, string Label)[]
+        {
+            (nameof(TrangThaiDatVe.DaXacNhan), T("Đã xác nhận", "Confirmed")),
+            (nameof(TrangThaiDatVe.ChoThanhToan), T("Chờ thanh toán", "Awaiting payment")),
+            (nameof(TrangThaiDatVe.HetHan), T("Hết hạn giữ chỗ", "Hold expired")),
+            (nameof(TrangThaiDatVe.DaHuy), T("Đã hủy", "Cancelled")),
+            (nameof(TrangThaiDatVe.HoanTien), T("Đã hoàn tiền", "Refunded"))
+        };
+
+        var cabinOptions = new (string Value, string Label)[]
+        {
+            ("PhoThong", T("Phổ thông (Economy)", "Economy")),
+            ("ThuongGia", T("Thương gia (Business)", "Business"))
+        };
+
+        var methodOptions = new (string Value, string Label)[]
+        {
+            (nameof(PhuongThucThanhToan.TheNganHang), T("Thẻ ngân hàng", "Bank card")),
+            (nameof(PhuongThucThanhToan.ChuyenKhoan), T("Chuyển khoản · VietQR", "Bank transfer · VietQR")),
+            (nameof(PhuongThucThanhToan.TienMat), T("Tiền mặt tại quầy", "Cash at counter"))
+        };
+
+        return View(new BookingAdminViewModel
         {
             TuKhoa = q,
-            DatVes = await datVeBUS.DanhSachQuanLyAsync(q, cancellationToken: cancellationToken),
+            TrangThai = statusFilter,
+            TuNgay = normalizedFrom,
+            DenNgay = normalizedTo,
+            ChuyenBay = flightFilter,
+            HangVe = cabinFilter,
+            PhuongThuc = methodFilter,
+            StatusOptions = statusOptions,
+            FlightOptions = flightOptions,
+            CabinOptions = cabinOptions,
+            MethodOptions = methodOptions,
+            DatVes = pageItems,
+            Page = page,
+            TotalPages = totalPages,
+            TotalCount = totalCount,
+            PageSize = pageSize,
             Message = TempData["BookingMessage"] as string,
             MessageTone = TempData["BookingTone"] as string ?? "info"
         });
+    }
 
     [HttpPost("/quan-ly/dat-ve")]
     [ValidateAntiForgeryToken]
@@ -570,7 +888,7 @@ public class ManagerController(
     [HttpPost("/quan-ly/dat-ve/xac-nhan-thanh-toan")]
     [ValidateAntiForgeryToken]
     public IActionResult ConfirmTransferPayment([FromForm] string? pnr) =>
-        RedirectToAction(nameof(VnpayManagerController.Index), "VnpayManager", new { q = pnr, kenh = "qr" });
+        RedirectToAction(nameof(PaymentLedgerController.Index), "PaymentLedger", new { q = pnr, kenh = "qr" });
 
     [HttpGet("/quan-ly/doi-hoan")]
     public async Task<IActionResult> ChangeRefunds(
@@ -932,7 +1250,7 @@ public class ManagerController(
         model.CanDecide = request.TrangThai == TrangThaiYeuCau.ChoDuyet;
         model.CanCompleteDemoRefund = TicketAfterSalesService.CanCompleteDemoRefund(request);
         if (request.TrangThai == TrangThaiYeuCau.DaDuyet
-            && booking.ThanhToans.Any(p => p.NhaCungCap is VnpayOptions.Provider or VietQr.Provider
+            && booking.ThanhToans.Any(p => p.NhaCungCap is PaymentReconciliationService.RetiredProvider or VietQr.Provider
                 && p.HoanTiens.Any(r => r.YeuCauDoiHoanId == request.Id)))
             model.RefundLedgerBookingCode = booking.MaDatVe;
         if (request.LoaiYeuCau == LoaiYeuCau.HoanVe)
@@ -940,7 +1258,7 @@ public class ManagerController(
             model.ProcessTitle = $"Quy trình hoàn vé · {pendingRefunds} yêu cầu đang chờ";
             model.ProcessText =
                 "Kiểm tra điều kiện vé → xác nhận phí hoàn và phần không hoàn → duyệt để tạo lệnh hoàn đang chờ chi trả → " +
-                "xác nhận chi trả mô phỏng hoặc nhận kết quả từ cổng thanh toán. " +
+                "xác nhận chi trả mô phỏng hoặc đối chiếu chứng từ hoàn tiền. " +
                 $"Hiện còn {pendingChanges} yêu cầu đổi vé chờ duyệt.";
         }
         else
@@ -1104,70 +1422,214 @@ public class ManagerController(
 
     [HttpGet("/quan-ly/bao-cao")]
     public async Task<IActionResult> Reports(
+        string? cheDo,
+        int? thang,
+        int? quy,
+        int? nam,
         string? ky,
+        string? tuNgay,
+        string? denNgay,
         string? hang,
         string? tuyen,
         string? chuyen,
+        string? nguonTien,
         CancellationToken cancellationToken) =>
-        View(await BuildReportsAsync(ky, hang, tuyen, chuyen, cancellationToken));
+        View(await BuildReportsAsync(cheDo, thang, quy, nam, ky, tuNgay, denNgay, hang, tuyen, chuyen, Request.Query["top"], nguonTien, cancellationToken));
 
     [HttpPost("/quan-ly/bao-cao")]
     [ValidateAntiForgeryToken]
-    public IActionResult Reports(IFormCollection form) =>
-        RedirectToAction(nameof(Reports), new
+    public IActionResult Reports(IFormCollection form)
+    {
+        var mode = NormalizeReportMode(form["cheDo"].ToString());
+        return RedirectToAction(nameof(Reports), new
         {
-            ky = form["ky"].ToString(),
-            hang = form["hang"].ToString(),
-            tuyen = form["tuyen"].ToString(),
-            chuyen = form["chuyen"].ToString()
+            cheDo = mode,
+            top = form["top"].ToString(),
+            thang = mode == "thang" ? ParseFirstInt(form["thang"]) : null,
+            quy = mode == "quy" ? ParseFirstInt(form["quy"]) : null,
+            nam = mode is "thang" or "quy" or "nam" ? ParseFirstInt(form["nam"]) : null,
+            ky = mode == "tuy-chon" ? NullIfWhiteSpace(form["ky"].ToString()) : null,
+            tuNgay = mode == "tuy-chon" ? NullIfWhiteSpace(form["tuNgay"].ToString()) : null,
+            denNgay = mode == "tuy-chon" ? NullIfWhiteSpace(form["denNgay"].ToString()) : null,
+            hang = NullIfWhiteSpace(form["hang"].ToString()),
+            tuyen = NullIfWhiteSpace(form["tuyen"].ToString()),
+            chuyen = NullIfWhiteSpace(form["chuyen"].ToString()),
+            nguonTien = NullIfWhiteSpace(form["nguonTien"].ToString())
         });
+    }
 
     [HttpPost("/quan-ly/bao-cao/xuat")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> ExportReport(IFormCollection form, CancellationToken cancellationToken)
     {
         var model = await BuildReportsAsync(
+            form["cheDo"].ToString(),
+            ParseFirstInt(form["thang"]),
+            ParseFirstInt(form["quy"]),
+            ParseFirstInt(form["nam"]),
             form["ky"].ToString(),
+            form["tuNgay"].ToString(),
+            form["denNgay"].ToString(),
             form["hang"].ToString(),
             form["tuyen"].ToString(),
             form["chuyen"].ToString(),
+            form["top"].ToString(),
+            form["nguonTien"].ToString(),
             cancellationToken);
         if (model.PeriodError is not null)
             return View("Reports", model);
 
+        var selectedSections = form["mucXuat"]
+            .Select(v => v?.Trim())
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        IReadOnlySet<string>? sections = selectedSections.Count > 0 ? selectedSections : null;
+        bool HasSection(string key) => sections is null || sections.Contains(key);
+
+        var exportedAt = DateTimeOffset.UtcNow.ToOffset(Vn);
+        if (form["dinhDang"] == "xlsx")
+            return File(ReportWorkbook.Create(model, sections), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                $"bao-cao-{exportedAt:yyyyMMddHHmm}.xlsx");
+        if (form["dinhDang"].ToString() == "pdf-print")
+        {
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers.ContentDisposition = $"inline; filename=\"bao-cao-kinh-doanh-{exportedAt:yyyyMMddHHmm}.pdf\"";
+            return File(BusinessReportPdf.Create(model, exportedAt, sections), "application/pdf");
+        }
+        if (form["dinhDang"].ToString() == "pdf")
+        {
+            Response.Headers.CacheControl = "no-store";
+            return File(BusinessReportPdf.Create(model, exportedAt, sections), "application/pdf",
+                $"bao-cao-kinh-doanh-{exportedAt:yyyyMMddHHmm}.pdf");
+        }
+
         var sb = new StringBuilder();
         sb.AppendLine("Bao cao kinh doanh - AeroViet");
-        sb.AppendLine($"Ky,{Csv(model.PeriodValue)}");
+        sb.AppendLine($"Che do thong ke,{Csv(ReportModeName(model.FilterMode))}");
+        sb.AppendLine($"Ky bao cao,{Csv(model.PeriodBadgeText)}");
+        sb.AppendLine($"Khoang thoi gian,{Csv(model.PeriodValue)}");
         sb.AppendLine($"Hang,{Csv(model.AirlineValue)}");
         sb.AppendLine($"Tuyen,{Csv(model.RouteValue)}");
         sb.AppendLine($"Chuyen,{Csv(model.FlightValue)}");
+        sb.AppendLine($"Nguon tien,{Csv(model.PaymentSourceLabel)}");
         sb.AppendLine($"Xuat luc,{Csv(DateTimeOffset.UtcNow.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture))}");
-        sb.AppendLine();
-        sb.AppendLine("Chi so,Gia tri,Ghi chu");
-        foreach (var kpi in model.Kpis)
+
+        if (HasSection("overview"))
         {
-            sb.AppendLine($"{Csv(kpi.Label)},{Csv(kpi.Value)},{Csv(kpi.Meta)}");
+            sb.AppendLine();
+            sb.AppendLine("Chi so,Gia tri,Ghi chu");
+            foreach (var kpi in model.Kpis)
+                sb.AppendLine($"{Csv(kpi.Label)},{Csv(kpi.Value)},{Csv(kpi.Meta)}");
         }
 
-        sb.AppendLine();
-        sb.AppendLine("Tuyen bay,Ve da xuat,Doanh thu gop,Tien da hoan,Doanh thu sau hoan");
-        foreach (var row in model.Routes)
+        if (HasSection("payment-source") && model.ByPaymentSource.Count > 0)
         {
-            sb.AppendLine($"{Csv(row.Route)},{Csv(row.Tickets)},{Csv(row.Gross)},{Csv(row.Refunded)},{Csv(row.Net)}");
+            sb.AppendLine();
+            sb.AppendLine("Phan loai theo nguon tien");
+            sb.AppendLine("Nguon tien,So giao dich,Tong thu,Da hoan,Thu rong");
+            foreach (var row in model.ByPaymentSource)
+                sb.AppendLine($"{Csv(row.Label)},{row.Transactions},{Csv(Money.Vnd(row.GrossAmount))},{Csv(Money.Vnd(row.RefundAmount))},{Csv(Money.Vnd(row.NetAmount))}");
         }
 
-        sb.AppendLine();
-        sb.AppendLine("Chuyen bay,Khoi hanh (UTC+7),Tuyen bay,Ve da xuat,Doanh thu gop,Tien da hoan,Doanh thu sau hoan");
-        foreach (var row in model.Flights)
+        if (HasSection("annual-cash") && model.AnnualCash.Count > 0)
         {
-            sb.AppendLine($"{Csv(row.Flight)},{Csv(row.Departure)},{Csv(row.Route)},{Csv(row.Tickets)},{Csv(row.Gross)},{Csv(row.Refunded)},{Csv(row.Net)}");
+            sb.AppendLine();
+            sb.AppendLine("Thu chi 3 nam");
+            sb.AppendLine("Nam,Tong thu,Chi hoan ve,Thu rong");
+            foreach (var row in model.AnnualCash)
+                sb.AppendLine($"{row.Year},{Csv(Money.Vnd(row.Income))},{Csv(Money.Vnd(row.Refund))},{Csv(Money.Vnd(row.Net))}");
         }
 
-        sb.AppendLine();
-        sb.AppendLine("Hang hang khong,Doanh thu,Ty trong");
-        foreach (var airline in model.Airlines)
+        if (HasSection("product-year"))
         {
-            sb.AppendLine($"{Csv(airline.Name)},{Csv(airline.Amount)},{Csv(airline.ShareText)}");
+            sb.AppendLine();
+            sb.AppendLine($"Ban san pham theo quy nam {model.CurrentYear}");
+            sb.AppendLine("Quy,Khoang ngay,So ve,Tong tien ban,Da hoan,Thu rong");
+            foreach (var row in model.CurrentYearProductQuarters)
+                sb.AppendLine($"{Csv(row.Label)},{Csv(row.DateRange)},{row.Tickets},{Csv(Money.Vnd(row.GrossAmount))},{Csv(Money.Vnd(row.RefundAmount))},{Csv(Money.Vnd(row.NetAmount))}");
+            sb.AppendLine();
+            sb.AppendLine($"Ban san pham theo thang nam {model.CurrentYear}");
+            sb.AppendLine("Thang,Khoang ngay,So ve,Tong tien ban,Da hoan,Thu rong");
+            foreach (var row in model.CurrentYearProductMonths)
+                sb.AppendLine($"{Csv(row.Label)},{Csv(row.DateRange)},{row.Tickets},{Csv(Money.Vnd(row.GrossAmount))},{Csv(Money.Vnd(row.RefundAmount))},{Csv(Money.Vnd(row.NetAmount))}");
+        }
+
+        if (HasSection("product-top") && model.ByProduct.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Top san pham (tuyen bay)");
+            sb.AppendLine("San pham,So ve,Tong tien ban");
+            foreach (var row in model.ByProduct)
+                sb.AppendLine($"{Csv(row.Label)},{row.Count},{Csv(Money.Vnd(row.Amount))}");
+        }
+
+        if (HasSection("employee") && model.ByCashier.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Doanh so theo nhan vien");
+            sb.AppendLine("Nhan vien,So giao dich,Tong tien ban");
+            foreach (var row in model.ByCashier)
+                sb.AppendLine($"{Csv(row.Label)},{row.Count},{Csv(Money.Vnd(row.Amount))}");
+        }
+
+        if (HasSection("customer") && model.ByCustomer.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Doanh so theo khach hang");
+            sb.AppendLine("Khach hang,So giao dich,Tong tien ban");
+            foreach (var row in model.ByCustomer)
+                sb.AppendLine($"{Csv(row.Label)},{row.Count},{Csv(Money.Vnd(row.Amount))}");
+        }
+
+        if (HasSection("promotions") && model.PromotionReports.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("Bao cao hieu qua khuyen mai");
+            sb.AppendLine("Ma uu dai,Ten uu dai,Hinh thuc,Luot dung,Tong giam,Doanh thu don");
+            foreach (var row in model.PromotionReports)
+                sb.AppendLine($"{Csv(row.Code)},{Csv(row.Name)},{Csv(row.DiscountRule)},{row.Uses},{Csv(Money.Vnd(row.TotalDiscount))},{Csv(Money.Vnd(row.TotalRevenue))}");
+        }
+
+        if (HasSection("breakdown") && model.PeriodBreakdowns.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine($"{Csv(model.BreakdownTitle)},Khoang ngay,Ve da xuat,Doanh thu gop,Tien da hoan,Thu rong,Ty trong");
+            foreach (var row in model.PeriodBreakdowns)
+                sb.AppendLine($"{Csv(row.PeriodName)},{Csv(row.DateRange)},{row.Tickets},{Csv(Money.Vnd(row.GrossAmount))},{Csv(Money.Vnd(row.RefundAmount))},{Csv(Money.Vnd(row.NetAmount))},{row.SharePercent}%");
+        }
+
+        if (HasSection("destinations"))
+        {
+            sb.AppendLine();
+            sb.AppendLine("Dia diem noi bat");
+            sb.AppendLine("Hang,Diem den,San bay,Tuyen bay den,Doanh thu gop");
+            foreach (var row in model.TopDestinations)
+                sb.AppendLine($"{row.Rank},{Csv(row.City)},{Csv(row.Airport)},{Csv(row.Routes)},{Csv(row.Gross)}");
+        }
+
+        if (HasSection("routes"))
+        {
+            sb.AppendLine();
+            sb.AppendLine("Tuyen bay,Ve da xuat,Doanh thu gop,Tien da hoan,Doanh thu sau hoan");
+            foreach (var row in model.Routes)
+                sb.AppendLine($"{Csv(row.Route)},{Csv(row.Tickets)},{Csv(row.Gross)},{Csv(row.Refunded)},{Csv(row.Net)}");
+        }
+
+        if (HasSection("flights"))
+        {
+            sb.AppendLine();
+            sb.AppendLine("Chuyen bay,Khoi hanh (UTC+7),Tuyen bay,Ve da xuat,Doanh thu gop,Tien da hoan,Doanh thu sau hoan");
+            foreach (var row in model.Flights)
+                sb.AppendLine($"{Csv(row.Flight)},{Csv(row.Departure)},{Csv(row.Route)},{Csv(row.Tickets)},{Csv(row.Gross)},{Csv(row.Refunded)},{Csv(row.Net)}");
+        }
+
+        if (HasSection("airlines"))
+        {
+            sb.AppendLine();
+            sb.AppendLine("Hang hang khong,Doanh thu,Ty trong");
+            foreach (var airline in model.Airlines)
+                sb.AppendLine($"{Csv(airline.Name)},{Csv(airline.Amount)},{Csv(airline.ShareText)}");
         }
 
         var bytes = Encoding.UTF8.GetPreamble()
@@ -1187,44 +1649,120 @@ public class ManagerController(
     }
 
     private async Task<ManagerReportsViewModel> BuildReportsAsync(
+        string? modeText,
+        int? monthParam,
+        int? quarterParam,
+        int? yearParam,
         string? periodText,
+        string? startDateText,
+        string? endDateText,
         string? airlineText,
         string? routeText,
         string? flightText,
+        string? top,
+        string? paymentSourceText,
         CancellationToken ct)
     {
         var nowVn = DateTimeOffset.UtcNow.ToOffset(Vn);
-        var from = new DateTimeOffset(nowVn.Year, nowVn.Month, 1, 0, 0, 0, Vn);
-        var to = from.AddMonths(1);
-        string? periodError = null;
-        if (TryParsePeriod(periodText, out var parsedFrom, out var parsedTo) && parsedTo > parsedFrom)
-            (from, to) = (parsedFrom, parsedTo);
-        else if (!string.IsNullOrWhiteSpace(periodText))
-            periodError = T("Kỳ báo cáo chưa hợp lệ. Nhập ngày, khoảng ngày hoặc tháng theo dạng MM/yyyy.", "Invalid reporting period. Enter a date, date range or month in MM/yyyy format.");
+        var annual = new List<AnnualCash>();
+        for (var year = nowVn.Year - 2; year <= nowVn.Year; year++)
+        {
+            var start = new DateTimeOffset(year, 1, 1, 0, 0, 0, Vn).ToUniversalTime();
+            var end = start.AddYears(1);
+            var income = await dbContext.ThanhToans.Where(p => p.DonViTienTe == "VND" && p.TrangThai == TrangThaiThanhToan.ThanhCong
+                && (p.NgayHoanTat ?? p.NgayTao) >= start && (p.NgayHoanTat ?? p.NgayTao) < end).SumAsync(p => p.SoTien, ct);
+            var refund = await dbContext.HoanTiens.Where(r => r.DonViTienTe == "VND" && r.ThanhToan.DonViTienTe == "VND"
+                && r.TrangThai == TrangThaiHoanTien.ThanhCong && r.ThanhToan.TrangThai == TrangThaiThanhToan.ThanhCong
+                && r.NgayHoanTat >= start && r.NgayHoanTat < end).SumAsync(r => r.SoTien, ct);
+            annual.Add(new AnnualCash(year, income, refund));
+        }
+        var resolved = ResolveReportPeriod(nowVn, modeText, monthParam, quarterParam, yearParam, periodText, startDateText, endDateText);
+        var from = resolved.From;
+        var to = resolved.To;
+        var mode = resolved.Mode;
+        var selectedMonth = resolved.Month;
+        var selectedQuarter = resolved.Quarter;
+        var selectedYear = resolved.Year;
 
         var airline = IsAllValue(airlineText, AllAirlines) ? null : airlineText!.Trim();
         var route = IsAllValue(routeText, AllRoutes) ? null : routeText!.Trim();
         var flight = flightText?.Trim();
         if (string.IsNullOrEmpty(flight)) flight = null;
+
         var airlineNames = await dbContext.HangHangKhongS.AsNoTracking()
             .Where(x => x.DangHoatDong).OrderBy(x => x.TenHang).Select(x => x.TenHang).ToListAsync(ct);
         var routes = await dbContext.TuyenBays.AsNoTracking()
             .Include(x => x.SanBayDi).Include(x => x.SanBayDen).Where(x => x.DangKhaiThac)
             .OrderBy(x => x.SanBayDi.MaSanBay).ThenBy(x => x.SanBayDen.MaSanBay).ToListAsync(ct);
 
-        var monthStart = new DateTimeOffset(from.Year, from.Month, 1, 0, 0, 0, Vn);
-        var trendMonths = Enumerable.Range(0, 6).Select(offset => monthStart.AddMonths(offset - 5)).ToArray();
-        var earliest = DateTimeOffset.MinValue.ToOffset(Vn);
-        var duration = to - from;
-        var previousFrom = from - earliest < duration ? earliest : from - duration;
-        var report = await thongKe.LayBaoCaoAsync(from, to, previousFrom, trendMonths[0],
-            monthStart.AddMonths(1), airline, route, flight, ct);
-        var gross = report.DaThu;
-        var bars = trendMonths.Select(month =>
+        var (trendStart, trendEnd, barBuckets, breakdownBuckets, trendTitle, trendSubtitle, breakdownTitle, breakdownSubtitle) =
+            BuildReportBuckets(mode, from, to, selectedMonth, selectedQuarter, selectedYear, airline, route, flight, top);
+
+        PhuongThucThanhToan? paymentSource = Enum.TryParse<PhuongThucThanhToan>((paymentSourceText ?? string.Empty).Trim(), true, out var parsedSource) && Enum.IsDefined(parsedSource)
+            ? parsedSource
+            : null;
+        var paymentSourceValue = paymentSource?.ToString() ?? string.Empty;
+        var paymentSourceLabel = paymentSource switch
         {
-            var amount = report.XuHuongThu.Where(x => x.GhiNhanLuc >= month && x.GhiNhanLuc < month.AddMonths(1)).Sum(x => x.SoTien);
-            var billions = amount / 1_000_000_000m;
-            return new ManagerRevenueBar($"T{month:MM}", billions.ToString("0.0#", ViCulture), billions, month == monthStart);
+            PhuongThucThanhToan.TienMat => T("Tiền mặt tại quầy", "Cash at counter"),
+            PhuongThucThanhToan.TheNganHang => T("Thẻ ngân hàng", "Bank card"),
+            PhuongThucThanhToan.ChuyenKhoan => T("Chuyển khoản · VietQR", "Bank transfer · VietQR"),
+            _ => T("Tất cả nguồn tiền", "All payment sources")
+        };
+
+        var report = await thongKe.LayBaoCaoAsync(from, to, resolved.PreviousFrom, trendStart,
+            trendEnd, airline, route, flight, ct, paymentSource);
+        var currentYearProducts = await thongKe.LayDoanhSoSanPhamNamHienHanhAsync(nowVn.Year, airline, route, flight, ct);
+        var gross = report.DaThu;
+
+        var bucketFacts = barBuckets.Select(bucket =>
+        {
+            var bucketGross = report.XuHuongThu
+                .Where(x => x.GhiNhanLuc >= bucket.From && x.GhiNhanLuc < bucket.To)
+                .Sum(x => x.SoTien);
+            var bucketRefund = report.XuHuongHoan
+                .Where(x => x.GhiNhanLuc >= bucket.From && x.GhiNhanLuc < bucket.To)
+                .Sum(x => x.SoTien);
+            var bucketTickets = report.XuHuongVe
+                .Count(x => x.PhatHanhLuc >= bucket.From && x.PhatHanhLuc < bucket.To);
+            return (Bucket: bucket, Gross: bucketGross, Refund: bucketRefund, Net: bucketGross - bucketRefund, Tickets: bucketTickets);
+        }).ToArray();
+
+        var maxGross = bucketFacts.Length == 0 ? 0m : bucketFacts.Max(x => x.Gross);
+        var (scaleFactor, unitLabel, formatScaled) = ResolveChartScale(maxGross);
+        var bars = bucketFacts.Select(item => new ManagerRevenueBar(
+            item.Bucket.ShortLabel,
+            formatScaled(item.Gross),
+            item.Gross / scaleFactor,
+            item.Bucket.IsCurrent,
+            item.Bucket.FullLabel,
+            item.Gross,
+            item.Refund,
+            item.Net,
+            item.Tickets,
+            item.Bucket.DrillHref)).ToArray();
+
+        var breakdownFacts = breakdownBuckets.Select(bucket =>
+        {
+            var bGross = report.XuHuongThu
+                .Where(x => x.GhiNhanLuc >= bucket.From && x.GhiNhanLuc < bucket.To)
+                .Sum(x => x.SoTien);
+            var bRefund = report.XuHuongHoan
+                .Where(x => x.GhiNhanLuc >= bucket.From && x.GhiNhanLuc < bucket.To)
+                .Sum(x => x.SoTien);
+            var bTickets = report.XuHuongVe
+                .Count(x => x.PhatHanhLuc >= bucket.From && x.PhatHanhLuc < bucket.To);
+            var share = gross > 0m ? (int)Math.Round(bGross * 100m / gross, MidpointRounding.AwayFromZero) : 0;
+            return new ManagerPeriodBreakdownRow(
+                bucket.FullLabel,
+                $"{bucket.From:dd/MM/yyyy} – {bucket.To.AddDays(-1):dd/MM/yyyy}",
+                bTickets,
+                bGross,
+                bRefund,
+                bGross - bRefund,
+                share,
+                bucket.IsCurrent,
+                bucket.DrillHref);
         }).ToArray();
 
         var tones = new[] { "primary", "success", "muted", "info" };
@@ -1232,15 +1770,43 @@ public class ManagerController(
             .Select(group => new { Name = group.Key, Amount = group.Sum(x => x.DaThu) })
             .Where(group => group.Amount > 0).OrderByDescending(group => group.Amount).Select((group, index) =>
             {
-                var share = group.Amount * 100m / gross;
-                return new ManagerAirlineRevenue(group.Name, Money.Vnd(group.Amount), T($"{PercentText(share)} tổng đã thu", $"{PercentText(share)} of total collected"),
-                    (int)Math.Round(share, MidpointRounding.AwayFromZero), tones[index % tones.Length]);
+                var share = gross > 0m ? group.Amount * 100m / gross : 0m;
+                return new ManagerAirlineRevenue(
+                    group.Name,
+                    Money.Vnd(group.Amount),
+                    T($"{PercentText(share)} tổng đã thu", $"{PercentText(share)} of total collected"),
+                    (int)Math.Round(share, MidpointRounding.AwayFromZero),
+                    tones[index % tones.Length],
+                    share,
+                    group.Amount);
             }).ToArray();
 
-        var routeRows = report.TheoChuyen.GroupBy(x => x.Chuyen.Tuyen).OrderBy(group => group.Key)
-            .Select(group => FormatReportRow(group.Key, group.Sum(x => x.VeDaXuat), group.Sum(x => x.DaThu), group.Sum(x => x.DaHoan)))
+        var routeRows = report.TheoChuyen.GroupBy(x => x.Chuyen.Tuyen).OrderByDescending(group => group.Sum(x => x.ThuRong)).ThenBy(group => group.Key)
+            .Select(group =>
+            {
+                var routeGross = group.Sum(x => x.DaThu);
+                var share = gross > 0m ? (int)Math.Round(routeGross * 100m / gross, MidpointRounding.AwayFromZero) : 0;
+                return FormatReportRow(group.Key, group.Sum(x => x.VeDaXuat), routeGross, group.Sum(x => x.DaHoan), false, share);
+            })
             .ToList();
-        if (routeRows.Count > 0) routeRows.Add(FormatReportRow(T("Tổng cộng", "Total"), report.VeDaXuat, gross, report.DaHoan, true));
+        if (routeRows.Count > 0) routeRows.Add(FormatReportRow(T("Tổng cộng", "Total"), report.VeDaXuat, gross, report.DaHoan, true, 100));
+        var destinationLimit = top switch { "all" => int.MaxValue, "10" => 10, _ => 5 };
+        var topDestinations = report.TheoChuyen
+            .Where(row => row.Chuyen.MaSanBayDen != null && row.DaThu > 0)
+            .GroupBy(row => new { Airport = row.Chuyen.MaSanBayDen!, City = row.Chuyen.ThanhPhoDen })
+            .Select(group => new
+            {
+                group.Key.Airport, group.Key.City,
+                Gross = group.Sum(row => row.DaThu),
+                Routes = group.GroupBy(row => row.Chuyen.MaSanBayDi)
+                    .OrderByDescending(route => route.Sum(row => row.DaThu)).ThenBy(route => route.Key, StringComparer.Ordinal)
+                    .Select(route => $"{route.Key} → {group.Key.Airport}")
+            })
+            .OrderByDescending(destination => destination.Gross).ThenBy(destination => destination.Airport, StringComparer.Ordinal)
+            .Take(destinationLimit)
+            .Select((destination, index) => new DestinationRevenue(index + 1, destination.City ?? destination.Airport,
+                destination.Airport, string.Join(", ", destination.Routes), Money.Vnd(destination.Gross)))
+            .ToArray();
         var flightRows = report.TheoChuyen.Select(row => new ManagerFlightRevenue(
             row.Chuyen.SoHieu ?? T("Chưa gắn chuyến", "Unassigned flight"),
             row.Chuyen.KhoiHanh is { } date ? $"{FlightMapping.DisplayDate(date)} {FlightMapping.DisplayTime(date)}" : "—",
@@ -1250,65 +1816,689 @@ public class ManagerController(
         var canceled = report.SoDatChoDaHuy;
         var bookings = report.SoDatChoTrongKy;
         var cancelRate = bookings == 0 ? 0m : canceled * 100m / bookings;
+        var netMargin = gross <= 0m ? 0m : report.ThuRong * 100m / gross;
+        var minYear = Math.Min(nowVn.Year - 4, selectedYear);
+        var maxYear = Math.Max(nowVn.Year + 1, selectedYear);
+
+        var allProducts = report.TheoChuyen
+            .Where(x => x.DaThu > 0)
+            .GroupBy(x => x.Chuyen.Tuyen)
+            .Select(g => new SalesTotal(g.Key, g.Sum(x => x.DaThu), g.Sum(x => x.VeDaXuat)))
+            .OrderByDescending(x => x.Amount).ThenBy(x => x.Label).ToArray();
+
+        var fromUtc = from.ToUniversalTime();
+        var toUtc = to.ToUniversalTime();
+        var promoBookings = await dbContext.DatVes.AsNoTracking()
+            .Where(b => b.MaKhuyenMai != null && b.MaKhuyenMai != "" && b.GiamGia > 0
+                && b.DonViTienTe == "VND"
+                && b.ThanhToans.Any(p => p.DonViTienTe == "VND"
+                    && p.TrangThai == TrangThaiThanhToan.ThanhCong
+                    && (p.NgayHoanTat ?? p.NgayTao) >= fromUtc
+                    && (p.NgayHoanTat ?? p.NgayTao) < toUtc))
+            .Select(b => new
+            {
+                Code = b.MaKhuyenMai!,
+                b.GiamGia,
+                b.TongTien,
+                Flights = b.Ves.Select(v => new
+                {
+                    Hang = v.ChuyenBay.HangHangKhong.TenHang,
+                    Tuyen = v.ChuyenBay.TuyenBay.SanBayDi.MaSanBay + " ↔ " + v.ChuyenBay.TuyenBay.SanBayDen.MaSanBay,
+                    v.ChuyenBay.SoHieu
+                }).ToList()
+            })
+            .ToListAsync(ct);
+
+        var filteredPromoBookings = promoBookings.Where(b =>
+            (airline is null || b.Flights.Any(f => f.Hang == airline)) &&
+            (route is null || b.Flights.Any(f => f.Tuyen == route)) &&
+            (flight is null || b.Flights.Any(f => string.Equals(f.SoHieu, flight, StringComparison.OrdinalIgnoreCase))))
+            .ToList();
+
+        var promoCatalog = await dbContext.KhuyenMais.AsNoTracking()
+            .ToDictionaryAsync(x => x.Ma, StringComparer.OrdinalIgnoreCase, ct);
+        var todayVn = DateOnly.FromDateTime(nowVn.DateTime);
+        var allPromotionRows = filteredPromoBookings
+            .GroupBy(b => b.Code, StringComparer.OrdinalIgnoreCase)
+            .Select(g =>
+            {
+                var code = g.Key.ToUpperInvariant();
+                if (promoCatalog.TryGetValue(code, out var offer))
+                {
+                    var (st, tone) = offer.DaKhoa
+                        ? (T("Đã khóa", "Locked"), "danger")
+                        : offer.DenNgay < todayVn
+                            ? (T("Đã hết hạn", "Expired"), "neutral")
+                            : offer.TuNgay > todayVn
+                                ? (T("Sắp diễn ra", "Scheduled"), "info")
+                                : (T("Đang áp dụng", "Active"), "success");
+                    var rule = offer.PhanTramGiam is > 0
+                        ? T($"Giảm {offer.PhanTramGiam}% (tối đa {Money.Vnd(offer.GiamToiDa)})", $"{offer.PhanTramGiam}% off (up to {Money.Vnd(offer.GiamToiDa)})")
+                        : T($"Tối đa {Money.Vnd(offer.GiamToiDa)}", $"Up to {Money.Vnd(offer.GiamToiDa)}");
+                    return new PromotionReportRow(code, offer.Ten, rule, st, tone, g.Count(), g.Sum(x => x.GiamGia), g.Sum(x => x.TongTien));
+                }
+                if (string.Equals(code, BookingPromotion.Code, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new PromotionReportRow(
+                        code,
+                        T("Ưu đãi mặc định hệ thống", "Default system offer"),
+                        T($"Tối đa {Money.Vnd(BookingPromotion.MaximumDiscount)}", $"Up to {Money.Vnd(BookingPromotion.MaximumDiscount)}"),
+                        T("Đang áp dụng", "Active"),
+                        "success",
+                        g.Count(), g.Sum(x => x.GiamGia), g.Sum(x => x.TongTien));
+                }
+                return new PromotionReportRow(code, T("Mã khuyến mãi", "Promo code"), "—", T("Đã ghi nhận", "Recorded"), "neutral",
+                    g.Count(), g.Sum(x => x.GiamGia), g.Sum(x => x.TongTien));
+            })
+            .OrderByDescending(x => x.TotalDiscount)
+            .ThenByDescending(x => x.Uses)
+            .ThenBy(x => x.Code, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
         return new ManagerReportsViewModel
         {
-            PeriodValue = $"{from:dd/MM/yyyy} – {to.AddDays(-1):dd/MM/yyyy}",
-            PeriodError = periodError,
+            CurrentYear = currentYearProducts.Year,
+            CurrentYearProductQuarters = currentYearProducts.ByQuarter,
+            CurrentYearProductMonths = currentYearProducts.ByMonth,
+            FilterMode = mode,
+            SelectedMonth = selectedMonth,
+            SelectedQuarter = selectedQuarter,
+            SelectedYear = selectedYear,
+            StartDateValue = from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            EndDateValue = to.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            PeriodBadgeText = resolved.BadgeText,
+            PeriodComparisonText = resolved.ComparisonLabel,
+            MonthOptions = Enumerable.Range(1, 12)
+                .Select(m => new ManagerSelectOption(m.ToString(CultureInfo.InvariantCulture), T($"Tháng {m:00}", $"Month {m:00}"), m == selectedMonth))
+                .ToArray(),
+            QuarterOptions = Enumerable.Range(1, 4)
+                .Select(q => new ManagerSelectOption(q.ToString(CultureInfo.InvariantCulture), QuarterLabel(q), q == selectedQuarter))
+                .ToArray(),
+            YearOptions = Enumerable.Range(minYear, maxYear - minYear + 1)
+                .Reverse()
+                .Select(y => new ManagerSelectOption(y.ToString(CultureInfo.InvariantCulture), T($"Năm {y}", $"{y}"), y == selectedYear))
+                .ToArray(),
+            PeriodValue = from.Date == to.AddDays(-1).Date
+                ? $"{from:dd/MM/yyyy}"
+                : $"{from:dd/MM/yyyy} – {to.AddDays(-1):dd/MM/yyyy}",
+            PeriodError = resolved.Error,
             AirlineValue = airline ?? AllAirlines,
             RouteValue = route ?? AllRoutes,
             FlightValue = flight ?? string.Empty,
+            PaymentSourceValue = paymentSourceValue,
+            PaymentSourceLabel = paymentSourceLabel,
+            PaymentSourceOptions = new[]
+            {
+                new ManagerSelectOption(string.Empty, T("Tất cả nguồn tiền", "All payment sources"), paymentSource is null),
+                new ManagerSelectOption(nameof(PhuongThucThanhToan.TienMat), T("Tiền mặt tại quầy", "Cash at counter"), paymentSource == PhuongThucThanhToan.TienMat),
+                new ManagerSelectOption(nameof(PhuongThucThanhToan.TheNganHang), T("Thẻ ngân hàng", "Bank card"), paymentSource == PhuongThucThanhToan.TheNganHang),
+                new ManagerSelectOption(nameof(PhuongThucThanhToan.ChuyenKhoan), T("Chuyển khoản · VietQR", "Bank transfer · VietQR"), paymentSource == PhuongThucThanhToan.ChuyenKhoan)
+            },
+            ByPaymentSource = report.ByPaymentSource,
             AirlineOptions = new[] { new ManagerSelectOption(string.Empty, T(AllAirlines, "All airlines"), airline is null) }
                 .Concat(airlineNames.Select(name => new ManagerSelectOption(name, name, name == airline))).ToArray(),
             RouteOptions = new[] { new ManagerSelectOption(string.Empty, T(AllRoutes, "All routes"), route is null) }
                 .Concat(routes.Select(ThongKeBUS.TenTuyen).Distinct().Select(label => new ManagerSelectOption(label, label, label == route))).ToArray(),
+            TotalGrossAmount = gross,
+            TotalRefundAmount = report.DaHoan,
+            TotalNetAmount = report.ThuRong,
+            NetMarginPercent = netMargin,
             Kpis =
             [
-                new(T("Doanh thu gộp", "Gross revenue"), Money.Vnd(gross), GrowthText(gross, report.DaThuKyTruoc),
+                new(T("Doanh thu gộp", "Gross revenue"), Money.Vnd(gross), GrowthText(gross, report.DaThuKyTruoc, resolved.ComparisonLabel),
                     gross >= report.DaThuKyTruoc ? "success" : "warning", "chart"),
-                new(T("Thu ròng", "Net collections"), Money.Vnd(report.ThuRong), T($"Đã hoàn {Money.Vnd(report.DaHoan)} · {report.SoGiaoDichHoan} giao dịch", $"Refunded {Money.Vnd(report.DaHoan)} · {report.SoGiaoDichHoan} transactions"),
+                new(T("Thu ròng thực nhận", "Net revenue"), Money.Vnd(report.ThuRong),
+                    T($"Đã hoàn {Money.Vnd(report.DaHoan)} ({report.SoGiaoDichHoan} GD) · Biên ròng {PercentText(netMargin)}",
+                        $"Refunded {Money.Vnd(report.DaHoan)} ({report.SoGiaoDichHoan} tx) · Net margin {PercentText(netMargin)}"),
                     report.ThuRong >= 0 ? "success" : "warning", "wallet"),
-                new(T("Vé đã xuất", "Tickets issued"), report.VeDaXuat.ToString("N0", ViCulture), T($"Kỳ trước: {report.VeDaXuatKyTruoc} vé", $"Previous period: {report.VeDaXuatKyTruoc} tickets"), "success", "ticket"),
-                new(T("Tỷ lệ hủy đặt chỗ", "Booking cancellation rate"), PercentText(cancelRate), T($"{canceled} / {bookings} đặt chỗ toàn hệ thống", $"{canceled} / {bookings} bookings system-wide"),
+                new(T("Vé đã xuất", "Tickets issued"), report.VeDaXuat.ToString("N0", ViCulture),
+                    TicketGrowthText(report.VeDaXuat, report.VeDaXuatKyTruoc, resolved.ComparisonLabel),
+                    report.VeDaXuat >= report.VeDaXuatKyTruoc ? "success" : "warning", "ticket"),
+                new(T("Tỷ lệ hủy đặt chỗ", "Booking cancellation rate"), PercentText(cancelRate),
+                    T($"{canceled} / {bookings} đặt chỗ toàn hệ thống", $"{canceled} / {bookings} bookings system-wide"),
                     cancelRate > 5m ? "warning" : "success", "x")
             ],
-            TrendSubtitle = T("6 tháng · Đơn vị: tỷ VND", "6 months · Unit: billion VND"),
+            TrendTitle = trendTitle,
+            TrendSubtitle = $"{trendSubtitle} · {T("Đơn vị:", "Unit:")} {unitLabel}",
+            ChartUnit = $"{T("Đơn vị:", "Unit:")} {unitLabel}",
+            ScaleFactor = scaleFactor,
             Bars = bars,
-            AirlineSubtitle = T($"Kỳ báo cáo · Tổng đã thu {Money.Vnd(gross)}", $"Reporting period · Total collected {Money.Vnd(gross)}"),
+            BreakdownTitle = breakdownTitle,
+            BreakdownSubtitle = breakdownSubtitle,
+            PeriodBreakdowns = breakdownFacts,
+            AirlineSubtitle = T($"{resolved.BadgeText} · Tổng đã thu {Money.Vnd(gross)}", $"{resolved.BadgeText} · Total collected {Money.Vnd(gross)}"),
             Airlines = airlines,
             RoutesSubtitle = T("Thu và hoàn theo ngày ghi nhận (UTC+7) · VND", "Collections and refunds by recording date (UTC+7) · VND"),
             Routes = routeRows,
+            TopDestinations = topDestinations,
+            AnnualCash = annual,
+            ByCustomer = report.ByCustomer.Take(destinationLimit).ToArray(),
+            ByCashier = report.ByCashier.Take(destinationLimit).ToArray(),
+            ByProduct = allProducts.Take(destinationLimit).ToArray(),
+            ByProductTotal = allProducts.Sum(x => x.Amount),
+            ByCashierTotal = report.ByCashier.Sum(x => x.Amount),
+            ByCustomerTotal = report.ByCustomer.Sum(x => x.Amount),
+            PromotionReports = allPromotionRows.Take(destinationLimit).ToArray(),
+            TotalPromotionUses = allPromotionRows.Sum(x => x.Uses),
+            TotalPromotionDiscount = allPromotionRows.Sum(x => x.TotalDiscount),
+            TotalPromotionRevenue = allPromotionRows.Sum(x => x.TotalRevenue),
+            DestinationLimit = destinationLimit,
             Flights = flightRows,
             Note = T("Thu và hoàn tính theo giao dịch thành công bằng VND. Đơn nhiều chặng được phân bổ theo giá và phí trên vé của từng chuyến.", "Totals use successful transactions in VND. Multi-segment bookings are allocated by the fare and fees of each flight ticket.")
         };
     }
 
-    private static ManagerRouteRevenue FormatReportRow(string route, int tickets, decimal gross, decimal refunded, bool isTotal = false) =>
-        new(route, tickets.ToString("N0", ViCulture), Money.Vnd(gross), Money.Vnd(refunded), Money.Vnd(gross - refunded), isTotal);
+    private sealed record ReportBucket(
+        string ShortLabel,
+        string FullLabel,
+        DateTimeOffset From,
+        DateTimeOffset To,
+        bool IsCurrent,
+        string? DrillHref);
 
+    private sealed record ResolvedReportPeriod(
+        string Mode,
+        DateTimeOffset From,
+        DateTimeOffset To,
+        DateTimeOffset PreviousFrom,
+        int Month,
+        int Quarter,
+        int Year,
+        string BadgeText,
+        string ComparisonLabel,
+        string? Error);
+
+    private ResolvedReportPeriod ResolveReportPeriod(
+        DateTimeOffset nowVn,
+        string? modeText,
+        int? monthParam,
+        int? quarterParam,
+        int? yearParam,
+        string? periodText,
+        string? startDateText,
+        string? endDateText)
+    {
+        var defaultMonthStart = new DateTimeOffset(nowVn.Year, nowVn.Month, 1, 0, 0, 0, Vn);
+        var defaultQuarter = ((nowVn.Month - 1) / 3) + 1;
+        var mode = NormalizeReportMode(modeText);
+
+        // Preserve direct legacy/bookmark URLs like ?ky=12/11/2026 or ?ky=01/01/0001 when cheDo is not specified.
+        if (string.IsNullOrWhiteSpace(modeText))
+        {
+            if (!string.IsNullOrWhiteSpace(periodText))
+            {
+                if (TryParsePeriod(periodText, out var parsedFrom, out var parsedTo, out var detectedMode, out var dMonth, out var dQuarter, out var dYear)
+                    && parsedTo > parsedFrom)
+                {
+                    return BuildResolvedPeriod(detectedMode, parsedFrom, parsedTo, dMonth ?? parsedFrom.Month, dQuarter ?? (((parsedFrom.Month - 1) / 3) + 1), dYear ?? parsedFrom.Year, null);
+                }
+
+                return BuildResolvedPeriod("tuy-chon", defaultMonthStart, defaultMonthStart.AddMonths(1), nowVn.Month, defaultQuarter, nowVn.Year,
+                    T("Kỳ báo cáo chưa hợp lệ. Nhập ngày, khoảng ngày, tháng (MM/yyyy), quý (Q1/2026) hoặc năm (2026).",
+                        "Invalid reporting period. Enter a date, date range, month (MM/yyyy), quarter (Q1/2026) or year (2026)."));
+            }
+
+            if (!string.IsNullOrWhiteSpace(startDateText) || !string.IsNullOrWhiteSpace(endDateText))
+                mode = "tuy-chon";
+        }
+
+        var year = yearParam ?? nowVn.Year;
+        if (year is < 2 or > 9998)
+        {
+            return BuildResolvedPeriod(mode, defaultMonthStart, defaultMonthStart.AddMonths(1), nowVn.Month, defaultQuarter, nowVn.Year,
+                T("Năm báo cáo không hợp lệ.", "Invalid reporting year."));
+        }
+
+        if (mode == "thang")
+        {
+            var month = monthParam ?? nowVn.Month;
+            if (month is < 1 or > 12)
+            {
+                return BuildResolvedPeriod("thang", defaultMonthStart, defaultMonthStart.AddMonths(1), nowVn.Month, defaultQuarter, nowVn.Year,
+                    T("Tháng báo cáo phải từ 1 đến 12.", "Reporting month must be between 1 and 12."));
+            }
+
+            var from = new DateTimeOffset(year, month, 1, 0, 0, 0, Vn);
+            return BuildResolvedPeriod("thang", from, from.AddMonths(1), month, ((month - 1) / 3) + 1, year, null);
+        }
+
+        if (mode == "quy")
+        {
+            var quarter = quarterParam ?? defaultQuarter;
+            if (quarter is < 1 or > 4)
+            {
+                return BuildResolvedPeriod("quy", defaultMonthStart, defaultMonthStart.AddMonths(1), nowVn.Month, defaultQuarter, nowVn.Year,
+                    T("Quý báo cáo phải từ Quý 1 đến Quý 4.", "Reporting quarter must be between Q1 and Q4."));
+            }
+
+            var startMonth = (quarter - 1) * 3 + 1;
+            var from = new DateTimeOffset(year, startMonth, 1, 0, 0, 0, Vn);
+            return BuildResolvedPeriod("quy", from, from.AddMonths(3), startMonth, quarter, year, null);
+        }
+
+        if (mode == "nam")
+        {
+            var from = new DateTimeOffset(year, 1, 1, 0, 0, 0, Vn);
+            return BuildResolvedPeriod("nam", from, from.AddYears(1), nowVn.Month, defaultQuarter, year, null);
+        }
+
+        // Custom range mode ("tuy-chon")
+        if (TryParseDatePair(startDateText, endDateText, out var rangeFrom, out var rangeTo))
+        {
+            return BuildResolvedPeriod("tuy-chon", rangeFrom, rangeTo, rangeFrom.Month, ((rangeFrom.Month - 1) / 3) + 1, rangeFrom.Year, null);
+        }
+
+        if (!string.IsNullOrWhiteSpace(periodText))
+        {
+            if (TryParsePeriod(periodText, out var parsedFrom, out var parsedTo, out _, out var dMonth, out var dQuarter, out var dYear)
+                && parsedTo > parsedFrom)
+            {
+                return BuildResolvedPeriod("tuy-chon", parsedFrom, parsedTo, dMonth ?? parsedFrom.Month, dQuarter ?? (((parsedFrom.Month - 1) / 3) + 1), dYear ?? parsedFrom.Year, null);
+            }
+
+            return BuildResolvedPeriod("tuy-chon", defaultMonthStart, defaultMonthStart.AddMonths(1), nowVn.Month, defaultQuarter, nowVn.Year,
+                T("Kỳ báo cáo chưa hợp lệ. Nhập ngày, khoảng ngày, tháng (MM/yyyy), quý (Q1/2026) hoặc năm (2026).",
+                    "Invalid reporting period. Enter a date, date range, month (MM/yyyy), quarter (Q1/2026) or year (2026)."));
+        }
+
+        return BuildResolvedPeriod("tuy-chon", defaultMonthStart, defaultMonthStart.AddMonths(1), nowVn.Month, defaultQuarter, nowVn.Year,
+            string.IsNullOrWhiteSpace(startDateText) && string.IsNullOrWhiteSpace(endDateText)
+                ? null
+                : T("Kỳ báo cáo chưa hợp lệ. Chọn ngày bắt đầu và ngày kết thúc hợp lệ.",
+                    "Invalid reporting period. Choose valid start and end dates."));
+    }
+
+    private static ResolvedReportPeriod BuildResolvedPeriod(
+        string mode,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int month,
+        int quarter,
+        int year,
+        string? error)
+    {
+        var earliest = DateTimeOffset.MinValue.ToOffset(Vn);
+        DateTimeOffset prevFrom;
+        string badge;
+        string comparison;
+
+        switch (mode)
+        {
+            case "thang":
+                prevFrom = from.Year > 1 || from.Month > 1 ? from.AddMonths(-1) : earliest;
+                badge = T($"Tháng {month:00}/{year}", $"Month {month:00}/{year}");
+                comparison = T($"Tháng {prevFrom:MM/yyyy}", $"Month {prevFrom:MM/yyyy}");
+                break;
+            case "quy":
+                prevFrom = from.Year > 1 || from.Month > 3 ? from.AddMonths(-3) : earliest;
+                var prevQuarter = ((prevFrom.Month - 1) / 3) + 1;
+                badge = T($"Quý {quarter}/{year}", $"Q{quarter}/{year}");
+                comparison = T($"Quý {prevQuarter}/{prevFrom.Year}", $"Q{prevQuarter}/{prevFrom.Year}");
+                break;
+            case "nam":
+                prevFrom = from.Year > 1 ? from.AddYears(-1) : earliest;
+                badge = T($"Năm {year}", $"Year {year}");
+                comparison = T($"Năm {prevFrom.Year}", $"Year {prevFrom.Year}");
+                break;
+            default:
+                var duration = to - from;
+                prevFrom = from - earliest < duration ? earliest : from - duration;
+                var endInclusive = to.AddDays(-1);
+                badge = from.Date == endInclusive.Date
+                    ? $"{from:dd/MM/yyyy}"
+                    : $"{from:dd/MM/yyyy} – {endInclusive:dd/MM/yyyy}";
+                comparison = T("kỳ trước", "previous period");
+                break;
+        }
+
+        return new ResolvedReportPeriod(mode, from, to, prevFrom, month, quarter, year, badge, comparison, error);
+    }
+
+    private (
+        DateTimeOffset TrendStart,
+        DateTimeOffset TrendEnd,
+        IReadOnlyList<ReportBucket> Bars,
+        IReadOnlyList<ReportBucket> Breakdowns,
+        string TrendTitle,
+        string TrendSubtitle,
+        string BreakdownTitle,
+        string BreakdownSubtitle) BuildReportBuckets(
+            string mode,
+            DateTimeOffset from,
+            DateTimeOffset to,
+            int selectedMonth,
+            int selectedQuarter,
+            int selectedYear,
+            string? airline,
+            string? route,
+            string? flight,
+            string? top = null)
+    {
+        string DrillUrl(string targetMode, int? m = null, int? q = null, int? y = null, string? start = null, string? end = null) =>
+            Url.Action(nameof(Reports), new
+            {
+                cheDo = targetMode,
+                thang = m,
+                quy = q,
+                nam = y,
+                tuNgay = start,
+                denNgay = end,
+                hang = airline,
+                tuyen = route,
+                chuyen = flight,
+                top = string.IsNullOrWhiteSpace(top) ? null : top
+            }) ?? "/quan-ly/bao-cao";
+
+        if (mode == "nam")
+        {
+            var yearStart = new DateTimeOffset(selectedYear, 1, 1, 0, 0, 0, Vn);
+            var yearEnd = yearStart.AddYears(1);
+            var bars = Enumerable.Range(1, 12).Select(m =>
+            {
+                var mStart = new DateTimeOffset(selectedYear, m, 1, 0, 0, 0, Vn);
+                return new ReportBucket(
+                    $"T{m:00}",
+                    T($"Tháng {m:00}/{selectedYear}", $"Month {m:00}/{selectedYear}"),
+                    mStart,
+                    mStart.AddMonths(1),
+                    false,
+                    DrillUrl("thang", m: m, y: selectedYear));
+            }).ToArray();
+
+            var quarters = Enumerable.Range(1, 4).Select(q =>
+            {
+                var qStart = new DateTimeOffset(selectedYear, (q - 1) * 3 + 1, 1, 0, 0, 0, Vn);
+                return new ReportBucket(
+                    $"Q{q}",
+                    T($"Quý {q}/{selectedYear}", $"Q{q}/{selectedYear}"),
+                    qStart,
+                    qStart.AddMonths(3),
+                    false,
+                    DrillUrl("quy", q: q, y: selectedYear));
+            }).ToArray();
+
+            return (
+                yearStart,
+                yearEnd,
+                bars,
+                quarters,
+                T($"Xu hướng 12 tháng năm {selectedYear}", $"12-month trend in {selectedYear}"),
+                T($"Tháng 01–12/{selectedYear}", $"Jan–Dec {selectedYear}"),
+                T($"Phân tích theo 4 quý năm {selectedYear}", $"Quarterly breakdown ({selectedYear})"),
+                T("Nhấn vào từng quý để xem báo cáo chi tiết theo tháng", "Select a quarter to drill down by month"));
+        }
+
+        if (mode == "quy")
+        {
+            var yearStart = new DateTimeOffset(selectedYear, 1, 1, 0, 0, 0, Vn);
+            var yearEnd = yearStart.AddYears(1);
+            var bars = Enumerable.Range(1, 4).Select(q =>
+            {
+                var qStart = new DateTimeOffset(selectedYear, (q - 1) * 3 + 1, 1, 0, 0, 0, Vn);
+                return new ReportBucket(
+                    $"Q{q}",
+                    T($"Quý {q}/{selectedYear}", $"Q{q}/{selectedYear}"),
+                    qStart,
+                    qStart.AddMonths(3),
+                    q == selectedQuarter,
+                    DrillUrl("quy", q: q, y: selectedYear));
+            }).ToArray();
+
+            var qFirstMonth = (selectedQuarter - 1) * 3 + 1;
+            var months = Enumerable.Range(qFirstMonth, 3).Select(m =>
+            {
+                var mStart = new DateTimeOffset(selectedYear, m, 1, 0, 0, 0, Vn);
+                return new ReportBucket(
+                    $"T{m:00}",
+                    T($"Tháng {m:00}/{selectedYear}", $"Month {m:00}/{selectedYear}"),
+                    mStart,
+                    mStart.AddMonths(1),
+                    false,
+                    DrillUrl("thang", m: m, y: selectedYear));
+            }).ToArray();
+
+            return (
+                yearStart,
+                yearEnd,
+                bars,
+                months,
+                T($"So sánh 4 quý năm {selectedYear}", $"Quarterly comparison ({selectedYear})"),
+                T($"Quý 1 – Quý 4/{selectedYear} · Đang chọn Quý {selectedQuarter}", $"Q1 – Q4/{selectedYear} · Active Q{selectedQuarter}"),
+                T($"Chi tiết 3 tháng trong Quý {selectedQuarter}/{selectedYear}", $"Monthly breakdown for Q{selectedQuarter}/{selectedYear}"),
+                T("Nhấn vào từng tháng để xem chi tiết theo tuần", "Select a month to view weekly details"));
+        }
+
+        if (mode == "thang")
+        {
+            var monthStart = new DateTimeOffset(selectedYear, selectedMonth, 1, 0, 0, 0, Vn);
+            var monthEnd = monthStart.AddMonths(1);
+            var trendStart = monthStart.AddMonths(-5);
+            var bars = Enumerable.Range(0, 6).Select(offset =>
+            {
+                var mStart = trendStart.AddMonths(offset);
+                return new ReportBucket(
+                    $"T{mStart:MM}",
+                    T($"Tháng {mStart:MM/yyyy}", $"Month {mStart:MM/yyyy}"),
+                    mStart,
+                    mStart.AddMonths(1),
+                    mStart == monthStart,
+                    DrillUrl("thang", m: mStart.Month, y: mStart.Year));
+            }).ToArray();
+
+            var daysInMonth = DateTime.DaysInMonth(selectedYear, selectedMonth);
+            var weeks = new List<ReportBucket>();
+            for (var startDay = 1; startDay <= daysInMonth; startDay += 7)
+            {
+                var endDay = Math.Min(startDay + 6, daysInMonth);
+                var wStart = new DateTimeOffset(selectedYear, selectedMonth, startDay, 0, 0, 0, Vn);
+                var wEnd = new DateTimeOffset(selectedYear, selectedMonth, endDay, 0, 0, 0, Vn).AddDays(1);
+                weeks.Add(new ReportBucket(
+                    $"Tuần {weeks.Count + 1}",
+                    T($"Tuần {weeks.Count + 1} ({startDay:00}–{endDay:00}/{selectedMonth:00})", $"Week {weeks.Count + 1} ({startDay:00}–{endDay:00}/{selectedMonth:00})"),
+                    wStart,
+                    wEnd,
+                    false,
+                    DrillUrl("tuy-chon", start: wStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), end: wEnd.AddDays(-1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))));
+            }
+
+            return (
+                trendStart,
+                monthEnd,
+                bars,
+                weeks,
+                T("Xu hướng 6 tháng gần nhất", "6-month revenue trend"),
+                T($"{trendStart:MM/yyyy} – {monthStart:MM/yyyy}", $"{trendStart:MM/yyyy} – {monthStart:MM/yyyy}"),
+                T($"Phân tích theo tuần · Tháng {selectedMonth:00}/{selectedYear}", $"Weekly breakdown · Month {selectedMonth:00}/{selectedYear}"),
+                T("Tổng hợp doanh thu và vé phát hành theo từng tuần trong tháng", "Revenue and issued tickets grouped by week"));
+        }
+
+        // Custom range ("tuy-chon")
+        var totalDays = Math.Max(1, (int)Math.Ceiling((to - from).TotalDays));
+        if (totalDays <= 31)
+        {
+            var days = Enumerable.Range(0, totalDays).Select(offset =>
+            {
+                var dStart = from.AddDays(offset);
+                return new ReportBucket(
+                    dStart.ToString("dd/MM", CultureInfo.InvariantCulture),
+                    dStart.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
+                    dStart,
+                    dStart.AddDays(1),
+                    totalDays == 1,
+                    null);
+            }).ToArray();
+
+            return (
+                from,
+                to,
+                days,
+                days,
+                T("Doanh thu theo ngày trong kỳ", "Daily revenue in period"),
+                totalDays == 1
+                    ? $"{from:dd/MM/yyyy}"
+                    : $"{from:dd/MM/yyyy} – {to.AddDays(-1):dd/MM/yyyy} ({totalDays} ngày)",
+                T("Chi tiết từng ngày trong khoảng chọn", "Daily breakdown"),
+                T("Theo ngày ghi nhận giao dịch (UTC+7)", "By transaction settlement date (UTC+7)"));
+        }
+
+        var firstMonth = new DateTimeOffset(from.Year, from.Month, 1, 0, 0, 0, Vn);
+        var lastInclusive = to.AddDays(-1);
+        var lastMonth = new DateTimeOffset(lastInclusive.Year, lastInclusive.Month, 1, 0, 0, 0, Vn);
+        var customMonths = new List<ReportBucket>();
+        for (var cursor = firstMonth; cursor <= lastMonth && customMonths.Count < 24; cursor = cursor.AddMonths(1))
+        {
+            var sliceStart = cursor < from ? from : cursor;
+            var nextMonth = cursor.AddMonths(1);
+            var sliceEnd = nextMonth > to ? to : nextMonth;
+            customMonths.Add(new ReportBucket(
+                $"T{cursor:MM/yy}",
+                T($"Tháng {cursor:MM/yyyy}", $"Month {cursor:MM/yyyy}"),
+                sliceStart,
+                sliceEnd,
+                false,
+                DrillUrl("thang", m: cursor.Month, y: cursor.Year)));
+        }
+
+        return (
+            from,
+            to,
+            customMonths,
+            customMonths,
+            T("Doanh thu theo tháng trong kỳ", "Monthly revenue in period"),
+            $"{from:dd/MM/yyyy} – {to.AddDays(-1):dd/MM/yyyy}",
+            T("Chi tiết theo tháng trong khoảng chọn", "Monthly breakdown"),
+            T("Tổng hợp các tháng nằm trong khoảng thời gian đã lọc", "Months covered by the selected range"));
+    }
+
+    private static (decimal Scale, string UnitLabel, Func<decimal, string> Format) ResolveChartScale(decimal maxGross)
+    {
+        if (maxGross >= 1_000_000_000m)
+            return (1_000_000_000m, T("tỷ VND", "billion VND"), v => (v / 1_000_000_000m).ToString("0.##", ViCulture));
+        if (maxGross >= 1_000_000m)
+            return (1_000_000m, T("triệu VND", "million VND"), v => (v / 1_000_000m).ToString("0.##", ViCulture));
+        if (maxGross >= 1_000m)
+            return (1_000m, T("nghìn VND", "thousand VND"), v => (v / 1_000m).ToString("N0", ViCulture));
+        return (1m, "VND", v => v.ToString("N0", ViCulture));
+    }
+
+    private static string NormalizeReportMode(string? mode) => mode?.Trim().ToLowerInvariant() switch
+    {
+        "quy" or "quarter" => "quy",
+        "nam" or "year" => "nam",
+        "tuy-chon" or "custom" => "tuy-chon",
+        _ => "thang"
+    };
+
+    private static string ReportModeName(string mode) => mode switch
+    {
+        "quy" => T("Theo quý", "Quarterly"),
+        "nam" => T("Theo năm", "Yearly"),
+        "tuy-chon" => T("Khoảng ngày tùy chọn", "Custom range"),
+        _ => T("Theo tháng", "Monthly")
+    };
+
+    private static string QuarterLabel(int quarter) => quarter switch
+    {
+        1 => T("Quý 1 (Tháng 1–3)", "Q1 (Jan–Mar)"),
+        2 => T("Quý 2 (Tháng 4–6)", "Q2 (Apr–Jun)"),
+        3 => T("Quý 3 (Tháng 7–9)", "Q3 (Jul–Sep)"),
+        _ => T("Quý 4 (Tháng 10–12)", "Q4 (Oct–Dec)")
+    };
+
+    private static int? ParseFirstInt(StringValues values)
+    {
+        foreach (var item in values)
+        {
+            if (int.TryParse(item?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                return parsed;
+        }
+        return null;
+    }
+
+    private static string? NullIfWhiteSpace(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static bool TryParseDatePair(string? startText, string? endText, out DateTimeOffset from, out DateTimeOffset toExclusive)
+    {
+        from = default;
+        toExclusive = default;
+        if (string.IsNullOrWhiteSpace(startText) && string.IsNullOrWhiteSpace(endText))
+            return false;
+
+        var firstText = string.IsNullOrWhiteSpace(startText) ? endText! : startText!;
+        var secondText = string.IsNullOrWhiteSpace(endText) ? firstText : endText!;
+        if (!TryParseAnyDate(firstText, out var startDate) || !TryParseAnyDate(secondText, out var endDate))
+            return false;
+
+        if (endDate < startDate)
+            (startDate, endDate) = (endDate, startDate);
+
+        if (startDate.Year <= 1 || endDate.Year >= 9999)
+            return false;
+
+        from = new DateTimeOffset(startDate.ToDateTime(TimeOnly.MinValue), Vn);
+        toExclusive = new DateTimeOffset(endDate.ToDateTime(TimeOnly.MinValue), Vn).AddDays(1);
+        return true;
+    }
+
+    private static bool TryParseAnyDate(string? value, out DateOnly date)
+    {
+        date = default;
+        var text = (value ?? string.Empty).Trim();
+        return DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+            || FlightMapping.TryParseDate(text, out date);
+    }
+
+    private static ManagerRouteRevenue FormatReportRow(string route, int tickets, decimal gross, decimal refunded, bool isTotal = false, int sharePercent = 0) =>
+        new(route, tickets.ToString("N0", ViCulture), Money.Vnd(gross), Money.Vnd(refunded), Money.Vnd(gross - refunded), isTotal, sharePercent);
 
     private static bool IsAllValue(string? value, string allText) =>
         string.IsNullOrWhiteSpace(value)
         || string.Equals(value.Trim(), allText, StringComparison.OrdinalIgnoreCase)
         || value.Contains(AllText, StringComparison.OrdinalIgnoreCase);
 
-    private static string GrowthText(decimal current, decimal previous)
+    private static string GrowthText(decimal current, decimal previous, string comparisonLabel)
     {
         if (previous <= 0)
         {
-            return current > 0 ? T("Kỳ trước không có doanh thu", "No revenue in the previous period") : T("Chưa có doanh thu trong kỳ", "No revenue during this period");
+            return current > 0
+                ? T($"Phát sinh mới · {comparisonLabel}: 0 ₫", $"New revenue · {comparisonLabel}: 0 ₫")
+                : T("Chưa có doanh thu trong kỳ", "No revenue during this period");
         }
 
         var percent = (current - previous) * 100m / previous;
-        return $"{(percent >= 0 ? "↑" : "↓")} {Math.Abs(percent).ToString("0.#", ViCulture)}% so với kỳ trước";
+        return T($"{(percent >= 0 ? "↑" : "↓")} {Math.Abs(percent).ToString("0.#", ViCulture)}% so với {comparisonLabel}",
+            $"{(percent >= 0 ? "↑" : "↓")} {Math.Abs(percent).ToString("0.#", ViCulture)}% vs {comparisonLabel}");
+    }
+
+    private static string TicketGrowthText(int current, int previous, string comparisonLabel)
+    {
+        if (previous <= 0)
+        {
+            return T($"{comparisonLabel}: {previous} vé", $"{comparisonLabel}: {previous} tickets");
+        }
+
+        var percent = (current - previous) * 100m / previous;
+        return T($"{(percent >= 0 ? "↑" : "↓")} {Math.Abs(percent).ToString("0.#", ViCulture)}% · {comparisonLabel}: {previous:N0} vé",
+            $"{(percent >= 0 ? "↑" : "↓")} {Math.Abs(percent).ToString("0.#", ViCulture)}% · {comparisonLabel}: {previous:N0} tickets");
     }
 
     private static bool TryParsePeriod(
         string? value,
         out DateTimeOffset from,
-        out DateTimeOffset toExclusive)
+        out DateTimeOffset toExclusive,
+        out string mode,
+        out int? monthOut,
+        out int? quarterOut,
+        out int? yearOut)
     {
         from = default;
         toExclusive = default;
+        mode = "tuy-chon";
+        monthOut = null;
+        quarterOut = null;
+        yearOut = null;
+
         var text = (value ?? string.Empty).Trim();
         if (text.Length is 0 or > 42)
         {
@@ -1325,12 +2515,9 @@ public class ManagerController(
             }
 
             var endDate = startDate;
-            if (dateMatches.Count >= 2)
+            if (dateMatches.Count >= 2 && !FlightMapping.TryParseDate(dateMatches[1].Value, out endDate))
             {
-                if (!FlightMapping.TryParseDate(dateMatches[1].Value, out endDate))
-                {
-                    return false;
-                }
+                return false;
             }
 
             if (endDate < startDate)
@@ -1341,6 +2528,23 @@ public class ManagerController(
 
             from = new DateTimeOffset(startDate.ToDateTime(TimeOnly.MinValue), Vn);
             toExclusive = new DateTimeOffset(endDate.ToDateTime(TimeOnly.MinValue), Vn).AddDays(1);
+            mode = "tuy-chon";
+            return true;
+        }
+
+        var quarterFirst = Regex.Match(text, @"^(?:q|qu[ýy])\s*(?<q>[1-4])\s*[-/]\s*(?<year>\d{4})$", RegexOptions.IgnoreCase);
+        var quarterLast = Regex.Match(text, @"^(?<year>\d{4})\s*[-/]\s*(?:q|qu[ýy])\s*(?<q>[1-4])$", RegexOptions.IgnoreCase);
+        var qMatch = quarterFirst.Success ? quarterFirst : quarterLast;
+        if (qMatch.Success
+            && int.TryParse(qMatch.Groups["year"].Value, out var qYear)
+            && qYear is >= 2 and <= 9998
+            && int.TryParse(qMatch.Groups["q"].Value, out var quarter))
+        {
+            from = new DateTimeOffset(qYear, (quarter - 1) * 3 + 1, 1, 0, 0, 0, Vn);
+            toExclusive = from.AddMonths(3);
+            mode = "quy";
+            quarterOut = quarter;
+            yearOut = qYear;
             return true;
         }
 
@@ -1355,6 +2559,20 @@ public class ManagerController(
         {
             from = new DateTimeOffset(year, month, 1, 0, 0, 0, Vn);
             toExclusive = from.AddMonths(1);
+            mode = "thang";
+            monthOut = month;
+            yearOut = year;
+            return true;
+        }
+
+        if (Regex.IsMatch(text, @"^\d{4}$")
+            && int.TryParse(text, out var onlyYear)
+            && onlyYear is >= 2 and <= 9998)
+        {
+            from = new DateTimeOffset(onlyYear, 1, 1, 0, 0, 0, Vn);
+            toExclusive = from.AddYears(1);
+            mode = "nam";
+            yearOut = onlyYear;
             return true;
         }
 
@@ -1409,6 +2627,33 @@ public class ManagerController(
             .Concat(StatusChoices.Select(item => new ManagerSelectOption(item, item, item == current)))
             .ToArray();
     }
+
+    private static string NormalizeScheduleTimeSlot(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "00-06" => "00-06",
+        "06-12" => "06-12",
+        "12-18" => "12-18",
+        "18-24" => "18-24",
+        _ => string.Empty
+    };
+
+    private static bool MatchesScheduleTimeSlot(int hour, string slot) => slot switch
+    {
+        "00-06" => hour is >= 0 and < 6,
+        "06-12" => hour is >= 6 and < 12,
+        "12-18" => hour is >= 12 and < 18,
+        "18-24" => hour is >= 18 and <= 23,
+        _ => true
+    };
+
+    private static IReadOnlyList<ManagerSelectOption> BuildScheduleTimeOptions(string selected) =>
+    [
+        new(string.Empty, T("Tất cả khung giờ", "All time slots"), string.IsNullOrEmpty(selected)),
+        new("00-06", T("Đêm / Sáng sớm (00:00–05:59)", "Early morning (00:00–05:59)"), selected == "00-06"),
+        new("06-12", T("Buổi sáng (06:00–11:59)", "Morning (06:00–11:59)"), selected == "06-12"),
+        new("12-18", T("Buổi chiều (12:00–17:59)", "Afternoon (12:00–17:59)"), selected == "12-18"),
+        new("18-24", T("Buổi tối (18:00–23:59)", "Evening (18:00–23:59)"), selected == "18-24")
+    ];
 
     private static int? ResolveRouteId(IReadOnlyList<TuyenBayDTO> routes, string? value)
     {

@@ -56,7 +56,8 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
     options.RequestCultureProviders = [new CookieRequestCultureProvider { CookieName = UiLanguage.CookieName }];
 });
 builder.Services.AddScoped<AccountLinks>();
-builder.Services.AddSingleton<BookingPromotion>();
+builder.Services.AddScoped<PasswordRecovery>();
+builder.Services.AddScoped<BookingPromotion>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -85,6 +86,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
                 if (principal.Identity is ClaimsIdentity identity)
                 {
                     RefreshClaim("display_name", account.HoTen);
+                    RefreshClaim(AppRoles.ManagerPermissionsClaim, account.VaiTro == VaiTro.Manager ? account.QuyenQuanLy.ToString() : null);
                     RefreshClaim("khach_hang_id", account.KhachHangId?.ToString(CultureInfo.InvariantCulture));
                     RefreshClaim(AccountLinks.UsernameAccountClaim, account.UsesUsernameRegistration() ? "true" : null);
 
@@ -111,7 +113,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole(AppRoles.Admin));
-    options.AddPolicy("StaffOnly", policy => policy.RequireRole(AppRoles.Admin, AppRoles.Manager));
+    options.AddPolicy("StaffOnly", policy => policy.RequireAssertion(x => x.User.CanManage(QuyenQuanLy.VanHanh)));
+
+    options.AddPolicy("ManagePromotions", policy => policy.RequireAssertion(x => x.User.CanManage(QuyenQuanLy.KhuyenMai)));
+    options.AddPolicy("ManageCustomers", policy => policy.RequireAssertion(x => x.User.CanManage(QuyenQuanLy.TaiKhoanKhachHang)));
 
     // Mặc định mọi endpoint đều yêu cầu đăng nhập; các trang công khai
     // (trang chủ, tìm chuyến, đặt vé, tra cứu) được đánh dấu [AllowAnonymous].
@@ -245,12 +250,7 @@ builder.Services.AddScoped<ThongKeBUS>();
 builder.Services.AddScoped<BookingCheckoutService>();
 builder.Services.AddScoped<TicketAfterSalesService>();
 builder.Services.AddScoped<FlightDisruptionService>();
-builder.Services.Configure<VnpayOptions>(builder.Configuration.GetSection("Vnpay"));
-builder.Services.AddScoped<VnpayBookingService>();
-builder.Services.AddScoped<VnpayOperations>();
 builder.Services.AddScoped<PaymentReconciliationService>();
-builder.Services.AddHttpClient<VnpayClient>(client => client.Timeout = TimeSpan.FromSeconds(12))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<JourneyBookingBuilder>();
 builder.Services.AddScoped<VeBUS>();
 builder.Services.AddHostedService<HoldExpiryService>();
@@ -334,7 +334,7 @@ app.Use(async (context, next) =>
         && context.User.HasClaim(AccountLinks.UsernameAccountClaim, "true")
         && context.User.KhachHangId() is null
         && context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>() is { } action
-        && action.ControllerName is not ("Profile" or "Language" or "Vnpay")
+        && action.ControllerName is not ("Profile" or "Language")
         && !(action.ControllerName == "Account" && action.ActionName is "Logout" or "LogoutGet"))
     {
         var target = context.Request.PathBase.Add("/ho-so").Value!;

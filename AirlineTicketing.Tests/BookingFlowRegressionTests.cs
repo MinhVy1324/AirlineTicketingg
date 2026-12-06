@@ -560,6 +560,55 @@ public sealed class BookingFlowRegressionTests
         Assert.Equal(TrangThaiVe.DaHoanTien, await db.Ves.Where(x => x.DatVeId == booking.Id).Select(x => x.TrangThai).SingleAsync());
     }
 
+    [PostgresFact]
+    public async Task ManagerOfferAppliesAtCounter_OnlyStaffCanCollectCash_AndRetryIssuesOnce()
+    {
+        await using var host = await PostgresTestHost.CreateAsync();
+        await using var db = Database();
+        using var manager = host.CreateClient(AppRoles.Manager);
+        manager.DefaultRequestHeaders.Add("X-Test-Manager-Permissions", nameof(QuyenQuanLy.KhuyenMai));
+        var code = "DESK-" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
+        var today = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
+        using var created = await SubmitAsync(manager, "/quan-ly/khuyen-mai", "/quan-ly/khuyen-mai", new()
+        {
+            ["Ma"] = code.ToLowerInvariant(), ["Ten"] = "Ưu đãi tại quầy", ["DonToiThieu"] = "0", ["GiamToiDa"] = "15000",
+            ["TuNgay"] = today.ToString("yyyy-MM-dd"), ["DenNgay"] = today.AddDays(1).ToString("yyyy-MM-dd")
+        });
+        Assert.Equal(HttpStatusCode.Redirect, created.StatusCode);
+        using var cashier = host.CreateClient(AppRoles.Staff);
+        Assert.Contains(code, await cashier.GetStringAsync("/khuyen-mai"));
+        Assert.Equal(HttpStatusCode.OK, (await cashier.GetAsync("/quay-ve")).StatusCode);
+        Assert.Equal("/dang-nhap?tu-choi=1", (await cashier.GetAsync("/quan-ly")).Headers.Location?.OriginalString);
+        var flight = await FlightAsync(db, host);
+        var passenger = PassengerForm(flight.Id, "6C", "none");
+        await HoldAsync(cashier, passenger);
+        var token = await TokenAsync(cashier, "/dat-ve/thanh-toan");
+        using var applied = await cashier.PostAsync("/dat-ve/khuyen-mai", new FormUrlEncodedContent(new Dictionary<string, string>
+            { ["__RequestVerificationToken"] = token, ["code"] = code }));
+        var held = await db.DatVes.AsNoTracking().SingleAsync(x => x.EmailLienHe == passenger["email"]);
+        Assert.Equal(code, held.MaKhuyenMai);
+        Assert.Equal(15000m, held.GiamGia);
+        var cash = new Dictionary<string, string> { ["__RequestVerificationToken"] = token, ["payment"] = "cash",
+            ["acceptTerms"] = "true", ["expectedTotal"] = held.TongTien.ToString(CultureInfo.InvariantCulture) };
+        using var paid = await cashier.PostAsync("/dat-ve/thanh-toan", new FormUrlEncodedContent(cash));
+        using var repeat = await cashier.PostAsync("/dat-ve/thanh-toan", new FormUrlEncodedContent(cash));
+        Assert.Equal("/dat-ve/thanh-cong?pnr=" + held.MaDatVe, paid.Headers.Location?.OriginalString);
+        Assert.Equal(paid.Headers.Location, repeat.Headers.Location);
+        var payment = await db.ThanhToans.SingleAsync(x => x.DatVeId == held.Id);
+        Assert.Equal(PhuongThucThanhToan.TienMat, payment.PhuongThuc);
+        Assert.Equal(held.TongTien, payment.SoTien);
+        Assert.Equal(TrangThaiVe.DaPhatHanh, await db.Ves.Where(x => x.DatVeId == held.Id).Select(x => x.TrangThai).SingleAsync());
+        Assert.Contains("test-Staff", await db.LichSuDatVes.Where(x => x.DatVeId == held.Id && x.HanhDong == "ThuTienTaiQuay")
+            .Select(x => x.NguoiThucHien).SingleAsync());
+
+        using var customer = host.CreateClient(AppRoles.KhachHang);
+        var other = PassengerForm(flight.Id, "6D", "none");
+        await HoldAsync(customer, other);
+        using var denied = await SubmitAsync(customer, "/dat-ve/thanh-toan", "/dat-ve/thanh-toan", cash);
+        Assert.Equal("/dang-nhap?tu-choi=1", denied.Headers.Location?.OriginalString);
+        Assert.False(await db.ThanhToans.AnyAsync(x => x.DatVe.EmailLienHe == other["email"]));
+    }
+
     private static async Task<HttpResponseMessage> SubmitAsync(HttpClient client, string form, string path, Dictionary<string, string> payload)
     {
         payload["__RequestVerificationToken"] = await TokenAsync(client, form);

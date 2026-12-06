@@ -132,7 +132,7 @@ bảng chuyến và danh sách việc cần xử lý.
 
 5. Quay lại khu khách, đặt thêm một vé với phương thức **VietQR demo**.
 6. Ở trang QR, ghi lại PNR và số tiền rồi bấm **Báo đã chuyển khoản demo**.
-7. Vào `/quan-ly/thanh-toan-vnpay` bằng tài khoản Manager. Tìm PNR trong **Khoản thu**, nhập mã chứng từ mô phỏng và số tiền khớp khoản thu rồi bấm **Ghi nhận khoản thu**.
+7. Vào `/quan-ly/doi-soat-thanh-toan` bằng tài khoản Manager. Tìm PNR trong **Khoản thu**, nhập mã chứng từ mô phỏng và số tiền khớp khoản thu rồi bấm **Ghi nhận khoản thu**.
 
 **Kết quả mong đợi:** booking chuyển `Đã xác nhận`, vé được phát hành, email vé được gửi; lịch sử
 đặt chỗ ghi người xác nhận.

@@ -1,8 +1,14 @@
 @model HomeViewModel
 @inject BookingPromotion Promotion
 @{
-    ViewData["Title"] = T("Đặt vé máy bay", "Book a flight");
+    ViewData["Title"] = ViewData["Counter"] is true ? T("Bán vé tại quầy", "Ticket counter") : T("Đặt vé máy bay", "Book a flight");
     ViewData["Nav"] = "book";
+    var partyFields = new[]
+    {
+        (Name: "adults", Label: T("Người lớn ≥12", "Adults ≥12"), Min: 1, Max: 9, Value: Model.Search.Adults),
+        (Name: "children", Label: T("Trẻ em 2–<12", "Children 2–<12"), Min: 0, Max: 8, Value: Model.Search.Children),
+        (Name: "infants", Label: T("Em bé <2", "Infants <2"), Min: 0, Max: 9, Value: Model.Search.Infants)
+    };
 }
 
 <div class="av-page av-container home">
@@ -32,32 +38,19 @@
         </div>
 
         <div class="search-grid search-grid--route">
-            <label class="av-field">
-                <span class="av-label">@T("Nơi đi", "From")</span>
-                <span class="av-control">
-                    <input type="text" name="from" value="@Model.Search.From" autocomplete="off" />
-                    @Html.Icon("plane-takeoff", 17)
-                </span>
-            </label>
-
-            <label class="av-field">
-                <span class="av-label">@T("Nơi đến", "To")</span>
-                <span class="av-control">
-                    <input type="text" name="to" value="@Model.Search.To" autocomplete="off" />
-                    @Html.Icon("plane-landing", 17)
-                </span>
-            </label>
+            <partial name="_AirportPicker" model='new AirportPickerModel("from", T("Nơi đi", "From"), Model.Search.From, Model.Airports)' />
+            <partial name="_AirportPicker" model='new AirportPickerModel("to", T("Nơi đến", "To"), Model.Search.To, Model.Airports)' />
 
             <label class="av-field">
                 <span class="av-label">@T("Ngày đi", "Departure date")</span>
-                <span class="av-control">
+                <span class="av-control" data-date-picker>
                     <input type="date" name="depart" value="@(FlightMapping.TryParseDate(Model.Search.DepartDate, out var departDay) ? departDay.ToString("yyyy-MM-dd") : "")" required />
                 </span>
             </label>
 
             <label class="av-field search-return-field">
                 <span class="av-label">@T("Ngày về", "Return date")</span>
-                <span class="av-control">
+                <span class="av-control" data-date-picker>
                     <input type="date" name="returnDate" value="@(FlightMapping.TryParseDate(Model.Search.ReturnDate, out var returnDay) ? returnDay.ToString("yyyy-MM-dd") : "")" data-return-date />
                 </span>
             </label>
@@ -65,14 +58,26 @@
 
         <div class="search-grid search-grid--who">
             <div class="search-party-fields">
-                <label class="av-field"><span class="av-label">@T("Người lớn ≥12", "Adults ≥12")</span><span class="av-control"><input type="number" name="adults" value="@Model.Search.Adults" min="1" max="9" required /></span></label>
-                <label class="av-field"><span class="av-label">@T("Trẻ em 2–<12", "Children 2–<12")</span><span class="av-control"><input type="number" name="children" value="@Model.Search.Children" min="0" max="8" required /></span></label>
-                <label class="av-field"><span class="av-label">@T("Em bé <2", "Infants <2")</span><span class="av-control"><input type="number" name="infants" value="@Model.Search.Infants" min="0" max="9" required /></span></label>
+                @foreach (var field in partyFields)
+                {
+                    <label class="av-field">
+                        <span class="av-label">@field.Label</span>
+                        <span class="av-control av-control--choice">
+                            <select name="@field.Name">
+                                @for (var count = field.Min; count <= field.Max; count++)
+                                {
+                                    <option value="@count" selected="@(count == field.Value)">@count</option>
+                                }
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+                }
             </div>
 
             <label class="av-field">
                 <span class="av-label">@T("Hạng vé", "Cabin")</span>
-                <span class="av-control">
+                <span class="av-control av-control--choice">
                     <select name="cabin">
                         @foreach (var fare in JourneyRules.Cabins)
                         {
@@ -95,17 +100,19 @@
     </form>
     <p class="av-caption">@T("Tối đa 9 khách/đơn. Em bé ngồi cùng một người lớn từ 18 tuổi; không chiếm ghế riêng. Tuổi tính theo ngày bay.", "Book up to 9 passengers. Infants sit on the lap of an adult aged 18 or over. Age is calculated on the travel date.")</p>
 
-    @if (Promotion.IsActive)
+    @if ((await Promotion.ActiveAsync(Context.RequestAborted)).FirstOrDefault() is { } offer)
     {
     <section class="promo" id="uu-dai">
         <span class="promo__icon">@Html.Icon("ticket-percent", 26)</span>
         <div class="promo__body">
-            <h2 class="promo__title">@T("Ưu đãi đặt vé", "Booking offer")</h2>
-            <p class="promo__text">@T(
-                $"Giảm đến {Money.Vnd(BookingPromotion.MaximumDiscount)} phí dịch vụ cho đơn từ {Money.Vnd(BookingPromotion.Minimum)} · Đến {Promotion.EndsAtText}",
-                $"Save up to {Money.Vnd(BookingPromotion.MaximumDiscount)} on service fees for bookings from {Money.Vnd(BookingPromotion.Minimum)} · Until {Promotion.EndsAtText}")</p>
+            <h2 class="promo__title">@offer.Ten</h2>
+            <p class="promo__text">@(offer.PhanTramGiam is > 0
+                ? T($"Giảm {offer.PhanTramGiam}% hóa đơn (tối đa {Money.Vnd(offer.GiamToiDa)}) cho đơn từ {Money.Vnd(offer.DonToiThieu)} · Đến {Promotion.EndText(offer)}",
+                    $"Save {offer.PhanTramGiam}% off your booking (up to {Money.Vnd(offer.GiamToiDa)}) on orders from {Money.Vnd(offer.DonToiThieu)} · Until {Promotion.EndText(offer)}")
+                : T($"Giảm đến {Money.Vnd(offer.GiamToiDa)} phí dịch vụ cho đơn từ {Money.Vnd(offer.DonToiThieu)} · Đến {Promotion.EndText(offer)}",
+                    $"Save up to {Money.Vnd(offer.GiamToiDa)} on service fees for bookings from {Money.Vnd(offer.DonToiThieu)} · Until {Promotion.EndText(offer)}"))</p>
         </div>
-        <span class="av-badge av-badge--info">@T("Mã", "Code") @BookingPromotion.Code</span>
+        <span class="av-badge av-badge--info">@T("Mã", "Code") @offer.Ma</span>
         <a class="av-btn av-btn--outline" href="/khuyen-mai">@T("Xem điều kiện", "View terms")</a>
     </section>
     }
@@ -239,7 +246,7 @@
                         <h3 class="rule-card__title">@T("Thanh toán & hoàn tiền", "Payment and refunds")</h3>
                     </div>
                     <ul class="rule-list">
-                        <li>@T("Thanh toán bằng VNPAY Sandbox khi đã cấu hình merchant, thẻ mô phỏng nội bộ hoặc QR do nhân viên đối soát.", "Try a demo card or a QR transfer verified by staff. VNPAY Sandbox is available when a merchant is configured.")</li>
+                        <li>@T("Thanh toán bằng thẻ mô phỏng nội bộ hoặc chuyển khoản VietQR do nhân viên đối soát.", "Try a demo card or a QR transfer verified by staff.")</li>
                         <li>@T("Kiểm tra thời hạn giữ ghế hiển thị tại trang thanh toán.", "Check the seat hold expiry on the payment page.")</li>
                         <li>@T("Hoàn tiền hiện là quy trình demo; trạng thái “Đã duyệt” chưa phải đã nhận tiền.", "In the refund demo, an approved request is still awaiting a refund.")</li>
                     </ul>

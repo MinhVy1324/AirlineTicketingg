@@ -75,7 +75,7 @@ public sealed class BookingCheckoutService(
         for (var leg = 0; leg < flights.Length; leg++)
         {
             var flight = flights[leg];
-            var map = await FlightServices.ChuyenBay(db).LaySoDoGheAsync(flight.Id, ct);
+            var map = await FlightServices.ChuyenBay(db).LaySoDoGheAsync(flight.Id, cabin.Code, ct);
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < form.People.Count; i++)
             {
@@ -100,7 +100,7 @@ public sealed class BookingCheckoutService(
                 && (x.TrangThai == TrangThaiVe.TamGiu || x.TrangThai == TrangThaiVe.DaPhatHanh));
             var duplicate = identity is not null
                 ? await duplicateQuery.AnyAsync(x => x.HanhKhach.SoHoChieu == identity, ct)
-                : await duplicateQuery.AnyAsync(x => x.HanhKhach.SoHoChieu == null && x.HanhKhach.HoTen == person.FullName
+                : await duplicateQuery.AnyAsync(x => x.HanhKhach.SoHoChieu == null && x.HanhKhach.HoTen.ToUpper() == person.FullName
                     && x.HanhKhach.NgaySinh == dob && x.DatVe.EmailLienHe == form.Email, ct);
             if (duplicate) throw new BookingValidationException($"person-{i}-identityNumber",
                 "Hành khách đã có vé hoặc đang giữ chỗ trên một chuyến trong hành trình.");
@@ -186,7 +186,7 @@ public sealed class BookingCheckoutService(
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(db, ct);
-        var booking = await db.DatVes.Include(x => x.ThanhToans).SingleAsync(x => x.Id == bookingId, ct);
+        var booking = await db.DatVes.Include(x => x.ThanhToans).Include(x => x.KhachHang).SingleAsync(x => x.Id == bookingId, ct);
         var now = clock.GetUtcNow();
         if (booking.TrangThai != TrangThaiDatVe.ChoThanhToan || booking.HetHanGiuCho <= now
             || booking.ThanhToans.Any(x => x.TrangThai != TrangThaiThanhToan.ThatBai))
@@ -194,31 +194,63 @@ public sealed class BookingCheckoutService(
 
         var subtotal = booking.TongTien + booking.GiamGia;
         var discount = 0m;
-        if (!remove)
+        var appliedCode = remove ? null : code?.Trim().ToUpperInvariant() ?? "";
+        if (appliedCode != booking.MaKhuyenMai)
         {
-            if (!string.Equals(code?.Trim(), BookingPromotion.Code, StringComparison.OrdinalIgnoreCase))
-                throw new BookingValidationException("promotion", "Mã ưu đãi không hợp lệ.");
-            if (!promotion.IsActive && booking.MaKhuyenMai != BookingPromotion.Code)
-                throw new BookingValidationException("promotion", "Mã ưu đãi đã hết hạn.");
-            discount = BookingPromotion.Discount(subtotal, booking.PhiDichVu);
-            if (discount <= 0)
-                throw new BookingValidationException("promotion", "Đơn cần có phí dịch vụ và tổng trước ưu đãi từ 3.000.000 ₫.");
-        }
+            if (appliedCode is not null)
+            {
+                var offer = await promotion.FindActiveAsync(appliedCode, ct)
+                    ?? throw new BookingValidationException("promotion", "Mã ưu đãi không hợp lệ hoặc đã ngoài thời gian áp dụng.");
+                if (offer.KhachHangId.HasValue && offer.KhachHangId.Value != booking.KhachHangId)
+                    throw new BookingValidationException("promotion", $"Mã ưu đãi {offer.Ma} chỉ áp dụng riêng cho tài khoản được cấp.");
+                if (offer.NguongChiTieuNam is > 0 && !offer.KhachHangId.HasValue)
+                {
+                    var yearlySpent = await promotion.GetCustomerAnnualSpendAsync(booking.KhachHangId, promotion.Today.Year, ct);
+                    if (yearlySpent < offer.NguongChiTieuNam.Value)
+                        throw new BookingValidationException("promotion",
+                            $"Mã ưu đãi {offer.Ma} yêu cầu tổng chi tiêu năm {promotion.Today.Year} từ {Money.Vnd(offer.NguongChiTieuNam.Value)} (hiện tại: {Money.Vnd(yearlySpent)}).");
+                }
+                if (offer.ChiDungMotLanMoiTaiKhoan)
+                {
+                    var emailLower = (booking.EmailLienHe ?? booking.KhachHang?.Email ?? string.Empty).Trim().ToLowerInvariant();
+                    var alreadyUsed = await db.DatVes.AsNoTracking().AnyAsync(b =>
+                        b.Id != booking.Id
+                        && b.MaKhuyenMai == offer.Ma
+                        && b.TrangThai != TrangThaiDatVe.DaHuy
+                        && b.TrangThai != TrangThaiDatVe.HetHan
+                        && (b.KhachHangId == booking.KhachHangId
+                            || (emailLower.Length > 0 && ((b.EmailLienHe != null && b.EmailLienHe.ToLower() == emailLower)
+                                || b.KhachHang.Email.ToLower() == emailLower))), ct);
+                    if (alreadyUsed)
+                        throw new BookingValidationException("promotion", $"Mã ưu đãi {offer.Ma} chỉ được sử dụng 1 lần cho mỗi tài khoản.");
+                }
+                if (offer.PhanTramGiam is > 0 and <= 100)
+                {
+                    if (subtotal < offer.DonToiThieu)
+                        throw new BookingValidationException("promotion", $"Đơn cần có tổng trước ưu đãi từ {Money.Vnd(offer.DonToiThieu)}.");
+                    var percentDiscount = decimal.Round(subtotal * offer.PhanTramGiam.Value / 100m, 0, MidpointRounding.AwayFromZero);
+                    discount = Math.Min(Math.Min(percentDiscount, offer.GiamToiDa), subtotal);
+                }
+                else
+                {
+                    if (subtotal < offer.DonToiThieu || booking.PhiDichVu <= 0)
+                        throw new BookingValidationException("promotion", $"Đơn cần có phí dịch vụ và tổng trước ưu đãi từ {Money.Vnd(offer.DonToiThieu)}.");
+                    discount = Math.Min(offer.GiamToiDa, booking.PhiDichVu);
+                }
+            }
 
-        if (discount != booking.GiamGia)
-        {
-            booking.GiamGia = discount;
-            booking.MaKhuyenMai = remove ? null : BookingPromotion.Code;
-            booking.TongTien = subtotal - discount;
             db.LichSuDatVes.Add(History(booking, remove ? "XoaKhuyenMai" : "ApDungKhuyenMai",
-                BookingPromotion.Code, now));
+                appliedCode ?? booking.MaKhuyenMai!, now));
+            booking.GiamGia = discount;
+            booking.MaKhuyenMai = appliedCode;
+            booking.TongTien = subtotal - discount;
             await db.SaveChangesAsync(ct);
         }
         await transaction.CommitAsync(ct);
     }
 
-    public async Task<DatVe> CompleteAsync(int bookingId, bool transfer, string brand, string last4,
-        decimal? expectedTotal, CancellationToken ct)
+    public async Task<DatVe> CompleteAsync(int bookingId, PhuongThucThanhToan method, string brand, string last4,
+        decimal? expectedTotal, CancellationToken ct, string? cashier = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(db, ct);
@@ -232,6 +264,11 @@ public sealed class BookingCheckoutService(
         var now = clock.GetUtcNow();
         if (!CanIssue(booking, now))
             throw new BookingValidationException("hold", "Đặt chỗ đã hết hạn hoặc chuyến bay không còn mở bán. Vui lòng đặt lại.");
+
+        var transfer = method == PhuongThucThanhToan.ChuyenKhoan;
+        var cash = method == PhuongThucThanhToan.TienMat;
+        if (cash && (string.IsNullOrEmpty(cashier) || !expectedTotal.HasValue))
+            throw new BookingValidationException("payment", "Vui lòng xác nhận nhân viên và số tiền đã thu tại quầy.");
 
         var pending = booking.ThanhToans.FirstOrDefault(x => x.TrangThai == TrangThaiThanhToan.ChoXuLy);
         if (pending is not null)
@@ -247,22 +284,28 @@ public sealed class BookingCheckoutService(
         booking.ThanhToans.Add(new ThanhToan
         {
             SoTien = booking.TongTien, DonViTienTe = "VND",
-            PhuongThuc = transfer ? PhuongThucThanhToan.ChuyenKhoan : PhuongThucThanhToan.TheNganHang,
-            NhaCungCap = transfer ? VietQr.Provider : $"Sandbox {brand} •••• {last4}",
+            PhuongThuc = method,
+            NhaCungCap = cash ? "Quầy vé" : transfer ? VietQr.Provider : $"Sandbox {brand} •••• {last4}",
             TrangThai = transfer ? TrangThaiThanhToan.ChoXuLy : TrangThaiThanhToan.ThanhCong,
-            MaGiaoDich = (transfer ? "QR" : "DEMO") + Guid.NewGuid().ToString("N")[..20].ToUpperInvariant(),
+            MaGiaoDich = (cash ? "CASH" : transfer ? "QR" : "DEMO") + Guid.NewGuid().ToString("N")[..20].ToUpperInvariant(),
             NgayTao = now, NgayHoanTat = transfer ? null : now
         });
-        booking.GhiChu = transfer ? "Chuyển khoản demo, chờ nhân viên đối soát" : $"Thanh toán sandbox {brand} •••• {last4}";
+        booking.GhiChu = cash ? $"Thu tiền tại quầy · {cashier}" : transfer ? "Chuyển khoản demo, chờ nhân viên đối soát" : $"Thanh toán sandbox {brand} •••• {last4}";
         if (!transfer)
         {
             IssueTickets(booking, now);
-            EmailDeliveryQueue.StageTicket(db, booking.Id, "Thanh toán demo", now);
+            EmailDeliveryQueue.StageTicket(db, booking.Id, cash ? "Thanh toán tại quầy" : "Thanh toán demo", now);
         }
-        booking.LichSus.Add(History(booking, transfer ? "ChoChuyenKhoan" : "ThanhToanSandbox",
-            transfer ? "Chờ nhân viên xác nhận chuyển khoản" : "Thanh toán mô phỏng và phát hành vé", now));
+        var paymentHistory = History(booking, cash ? "ThuTienTaiQuay" : transfer ? "ChoChuyenKhoan" : "ThanhToanSandbox",
+            cash ? "Đã thu tiền mặt và phát hành vé tại quầy" : transfer ? "Chờ nhân viên xác nhận chuyển khoản" : "Thanh toán mô phỏng và phát hành vé", now);
+        if (cash) paymentHistory.NguoiThucHien = cashier;
+        booking.LichSus.Add(paymentHistory);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        if (!transfer)
+        {
+            await promotion.IssueAnnualSpendRewardsAsync(null, booking.KhachHangId, ct);
+        }
         return booking;
     }
 

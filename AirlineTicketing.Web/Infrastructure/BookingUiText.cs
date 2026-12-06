@@ -138,9 +138,6 @@ public static class BookingUiText
             ["Không xác minh được kết quả trả về. Kiểm tra trạng thái đặt chỗ."] = "The payment result could not be verified. Check your booking status.",
             ["Mở Tra cứu đặt chỗ bằng PNR và email để kiểm tra kết quả."] = "Look up your booking using its reference and email address to check the result.",
             ["Giao dịch đã được hoàn. Đặt chỗ này không phát hành vé."] = "The transaction was refunded. This booking did not issue tickets.",
-            ["VNPAY đã ghi nhận tiền nhưng không thể phát hành vé. Giao dịch đang chờ xử lý hoàn tiền."] = "VNPAY received the payment, but tickets could not be issued. The refund is pending.",
-            ["VNPAY không xác nhận thanh toán thành công. Bạn có thể thử lại nếu đặt chỗ còn hạn."] = "VNPAY did not confirm payment. You can retry while the hold is active.",
-            ["Đang chờ máy chủ VNPAY xác nhận. Nếu đã thanh toán, hãy kiểm tra lại trạng thái trước khi tạo đặt chỗ mới."] = "Awaiting confirmation from VNPAY. If you already paid, check the status before creating another booking.",
         };
 
     // Translate presentation text only. Booking identifiers, codes and stored messages keep their original values.

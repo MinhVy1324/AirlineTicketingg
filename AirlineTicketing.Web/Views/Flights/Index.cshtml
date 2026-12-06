@@ -69,6 +69,12 @@
                 </h2>
 
                 <div class="sort-form">
+                    @await Html.PartialAsync("_QuickLookup", (
+                        T("Tìm nhanh và chọn chuyến bay", "Quick find & select a flight"),
+                        "flight-selection",
+                        Model.Flights.Select(c => (
+                            c.SelectUrl ?? Url.Action("Passengers", "Booking", new { flightId = c.Flight.Id })!,
+                            $"{c.Flight.FlightNumber} · {c.Flight.AirlineName} · {c.Flight.From.Code}→{c.Flight.To.Code} · {Money.Time(c.Flight.Departure)}–{Money.Time(c.Flight.Arrival)} · {Money.Vnd(c.Flight.PricePerPassenger)}"))))
                     <label class="sort-form__label" for="sort-select">@T("Sắp xếp", "Sort")</label>
                     <span class="sort-form__control">
                         <select class="sort-form__select" id="sort-select" name="sort" form="flight-filter-form" data-sort-select>

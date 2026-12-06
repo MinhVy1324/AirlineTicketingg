@@ -30,10 +30,20 @@
             <h1 class="admin-page-title">@T("Danh mục hệ thống", "System catalog")</h1>
             <p class="admin-page-subtitle">@T("Quản lý dữ liệu nền dùng chung cho tìm kiếm, đặt vé và lịch khai thác.", "Manage shared reference data for search, bookings and flight operations.")</p>
         </div>
-        <a class="av-btn av-btn--primary" href="/admin/danh-muc?tab=@tabQuery&id=0">
-            @Html.Icon("plus", 17)
-            <span>@Model.AddText</span>
-        </a>
+        @if (tabQuery == "hang-ghe")
+        {
+            <a class="av-btn av-btn--primary" href="/quan-ly/tau-bay">
+                @Html.Icon("sliders", 17)
+                <span>@Model.AddText</span>
+            </a>
+        }
+        else
+        {
+            <a class="av-btn av-btn--primary" href="/admin/danh-muc?tab=@tabQuery&id=0">
+                @Html.Icon("plus", 17)
+                <span>@Model.AddText</span>
+            </a>
+        }
     </header>
 
     @if (!string.IsNullOrWhiteSpace(Model.Message))
@@ -152,11 +162,42 @@
 
                 <div class="av-pagination">
                     <span>@Model.ResultText</span>
-                    <span class="av-pagination__links">
-                        <a href="@(activeTab?.Href ?? "/admin/danh-muc")">@T("Trước", "Previous")</a>
-                        <span class="is-current">1</span>
-                        <a href="@(activeTab?.Href ?? "/admin/danh-muc")">@T("Sau", "Next")</a>
-                    </span>
+                    @if (Model.TotalPages > 1)
+                    {
+                        string CatPageHref(int p)
+                        {
+                            var qs = new Dictionary<string, string?>
+                            {
+                                ["tab"] = string.IsNullOrWhiteSpace(tabQuery) ? null : tabQuery,
+                                ["q"] = Context.Request.Query["q"].ToString(),
+                                ["trang"] = p > 1 ? p.ToString() : null
+                            };
+                            return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+                                "/admin/danh-muc",
+                                qs.Where(x => !string.IsNullOrWhiteSpace(x.Value))!);
+                        }
+                        <nav class="av-pagination__links" aria-label="@T("Phân trang danh mục", "Catalog pagination")">
+                            @if (Model.Page > 1)
+                            {
+                                <a href="@CatPageHref(Model.Page - 1)">@T("Trước", "Previous")</a>
+                            }
+                            @for (var p = 1; p <= Model.TotalPages; p++)
+                            {
+                                if (p == Model.Page)
+                                {
+                                    <span class="is-current" aria-current="page">@p</span>
+                                }
+                                else
+                                {
+                                    <a href="@CatPageHref(p)">@p</a>
+                                }
+                            }
+                            @if (Model.Page < Model.TotalPages)
+                            {
+                                <a href="@CatPageHref(Model.Page + 1)">@T("Sau", "Next")</a>
+                            }
+                        </nav>
+                    }
                 </div>
             </div>
         </article>
@@ -206,11 +247,23 @@
                         }
                     </div>
 
+                    @if (Model.AircraftSeatEditor is not null)
+                    {
+                        <partial name="_AircraftSeatEditor" model="Model.AircraftSeatEditor" />
+                    }
+
                     <p class="admin-editor__note">@Model.EditorNote</p>
 
                     <div class="admin-editor__actions">
-                        <a class="av-btn av-btn--outline" href="@(activeTab?.Href ?? "/admin/danh-muc")">@T("Hủy", "Cancel")</a>
-                        <button type="submit" class="av-btn av-btn--primary">@T("Lưu thay đổi", "Save changes")</button>
+                        @if (Model.EditorFields.Count > 0 || Model.AircraftSeatEditor is not null)
+                        {
+                            <a class="av-btn av-btn--outline" href="@(activeTab?.Href ?? "/admin/danh-muc")">@T("Hủy", "Cancel")</a>
+                            <button type="submit" class="av-btn av-btn--primary">@T("Lưu thay đổi", "Save changes")</button>
+                        }
+                        else
+                        {
+                            <a class="av-btn av-btn--primary" href="/quan-ly/tau-bay">@T("Cấu hình ghế Thương gia theo tàu bay", "Configure Business seats by aircraft")</a>
+                        }
                     </div>
                 </form>
             </article>

@@ -14,7 +14,7 @@ public sealed class StaffNavigationController : Controller
     public IActionResult Reports() => LocalRedirect("/quan-ly/bao-cao");
 
     [HttpGet("/ThanhToan/LichSu")]
-    public IActionResult Reconciliation() => LocalRedirect("/quan-ly/thanh-toan-vnpay");
+    public IActionResult Reconciliation() => LocalRedirect("/quan-ly/doi-soat-thanh-toan");
 
     [Authorize(Policy = "AdminOnly")]
     [HttpGet("/QuanLyTaiKhoan")]

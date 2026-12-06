@@ -1,0 +1,446 @@
+@model CustomerAccountList
+@{
+    Layout = "_ManagerLayout";
+    ViewData["ManagerNav"] = "staff";
+    ViewData["Title"] = T("Tài khoản Staff", "Staff accounts");
+    var vn = TimeSpan.FromHours(7);
+    var closeUrl = Url.Action("Index", new
+    {
+        q = Model.Search,
+        trangThai = Model.StatusFilter.Length > 0 ? Model.StatusFilter : null,
+        tuNgay = Model.FromDate.Length > 0 ? Model.FromDate : null,
+        denNgay = Model.ToDate.Length > 0 ? Model.ToDate : null,
+        sapXep = Model.Sort != "newest" ? Model.Sort : null,
+        trang = Model.Page > 1 ? Model.Page : (int?)null
+    })!;
+    var dialog = Context.Request.Query["dialog"].ToString();
+    int.TryParse(Context.Request.Query["id"], out var id);
+    var selected = Model.Accounts.FirstOrDefault(row => row.Id == id);
+    string StatusText(TrangThaiTaiKhoan status) => status == TrangThaiTaiKhoan.BiKhoa ? T("Đã khóa", "Locked") : T("Hoạt động", "Active");
+    string RowUrl(int rowId, string mode) => Url.Action("Index", new
+    {
+        id = rowId,
+        q = Model.Search,
+        trangThai = Model.StatusFilter.Length > 0 ? Model.StatusFilter : null,
+        tuNgay = Model.FromDate.Length > 0 ? Model.FromDate : null,
+        denNgay = Model.ToDate.Length > 0 ? Model.ToDate : null,
+        sapXep = Model.Sort != "newest" ? Model.Sort : null,
+        trang = Model.Page > 1 ? Model.Page : (int?)null,
+        dialog = mode
+    })!;
+    string PageUrl(int targetPage) => Url.Action("Index", new
+    {
+        q = Model.Search,
+        trangThai = Model.StatusFilter.Length > 0 ? Model.StatusFilter : null,
+        tuNgay = Model.FromDate.Length > 0 ? Model.FromDate : null,
+        denNgay = Model.ToDate.Length > 0 ? Model.ToDate : null,
+        sapXep = Model.Sort != "newest" ? Model.Sort : null,
+        trang = targetPage > 1 ? targetPage : (int?)null
+    })!;
+}
+@section Scripts {
+    <script src="~/js/account-actions.js" asp-append-version="true"></script>
+}
+
+<div class="admin-page" data-account-list="staff">
+    <header class="admin-page-head">
+        <div class="admin-page-head__main">
+            <h1 class="admin-page-title">@ViewData["Title"]</h1>
+            <p class="admin-page-subtitle">@T("Phát hành mới, chỉnh sửa thông tin, cấp phát mật khẩu mới và khóa/mở khóa tài khoản nhân viên quầy vé (Staff).", "Issue, edit, reset passwords and lock/unlock counter Staff accounts.")</p>
+        </div>
+        <a class="av-btn av-btn--primary" href="@Url.Action("Index", new { q = Model.Search, dialog = "create" })">
+            @Html.Icon("plus", 17)
+            <span>@T("Phát hành tài khoản Staff", "Issue Staff account")</span>
+        </a>
+    </header>
+
+    @if (TempData["StaffMessage"] is string okMsg)
+    {
+        <div class="av-alert av-alert--success" role="status">
+            <span class="av-alert__icon">@Html.Icon("check-circle", 20)</span>
+            <div class="av-alert__body">
+                <span class="av-alert__title">@T("Đã cập nhật", "Updated")</span>
+                <span>@okMsg</span>
+            </div>
+        </div>
+    }
+
+    <section class="admin-kpis" aria-label="@T("Tổng quan tài khoản Staff", "Staff account KPIs")">
+        <article class="admin-kpi">
+            <div class="admin-kpi__top">
+                <span class="admin-kpi__label">@T("Tổng tài khoản Staff", "Total Staff")</span>
+                <span class="admin-kpi__icon">@Html.Icon("id-card", 18)</span>
+            </div>
+            <strong class="admin-kpi__value">@Model.TotalAll.ToString("N0")</strong>
+            <span class="admin-kpi__meta admin-kpi__meta--info">@T("Nhân viên bán vé tại quầy", "Counter sales staff")</span>
+        </article>
+        <article class="admin-kpi">
+            <div class="admin-kpi__top">
+                <span class="admin-kpi__label">@T("Đang hoạt động", "Active")</span>
+                <span class="admin-kpi__icon">@Html.Icon("check-circle", 18)</span>
+            </div>
+            <strong class="admin-kpi__value">@Model.ActiveCount.ToString("N0")</strong>
+            <span class="admin-kpi__meta admin-kpi__meta--success">@T("Được phép bán vé", "Authorized to sell")</span>
+        </article>
+        <article class="admin-kpi">
+            <div class="admin-kpi__top">
+                <span class="admin-kpi__label">@T("Đã khóa", "Locked")</span>
+                <span class="admin-kpi__icon">@Html.Icon("lock", 18)</span>
+            </div>
+            <strong class="admin-kpi__value">@Model.LockedCount.ToString("N0")</strong>
+            <span class="admin-kpi__meta admin-kpi__meta--warning">@T("Tạm ngưng truy cập", "Access suspended")</span>
+        </article>
+        <article class="admin-kpi">
+            <div class="admin-kpi__top">
+                <span class="admin-kpi__label">@T("Đã từng đăng nhập", "Signed in before")</span>
+                <span class="admin-kpi__icon">@Html.Icon("clock", 18)</span>
+            </div>
+            <strong class="admin-kpi__value">@Model.WithBookingsCount.ToString("N0")</strong>
+            <span class="admin-kpi__meta admin-kpi__meta--info">@T("Đã kích hoạt sử dụng", "Activated accounts")</span>
+        </article>
+    </section>
+
+    <section class="av-card admin-card">
+        <div class="av-card__body admin-card__body">
+            <form class="promo-filter-bar" method="get" asp-action="Index" role="search">
+                <label class="av-field" style="flex:1 1 320px">
+                    <span class="av-label">@T("Tìm theo họ tên, mã nhân sự, email, số điện thoại hoặc tên đăng nhập", "Search by name, staff code, email, phone or username")</span>
+                    <span class="av-control">
+                        <input type="search" name="q" value="@Model.Search" placeholder="@T("Nhập từ khóa tìm kiếm Staff...", "Search Staff...")" autocomplete="off" />
+                        @Html.Icon("search", 18)
+                    </span>
+                </label>
+
+                <details class="av-filter-pop @(Model.ActiveFilterCount > 0 ? "has-active" : null)">
+                    <summary class="av-btn av-btn--outline" title="@T("Tìm kiếm nâng cao", "Advanced search")" aria-label="@T("Tìm kiếm nâng cao", "Advanced search")">
+                        <span aria-hidden="true">•••</span>
+                        @if (Model.ActiveFilterCount > 0)
+                        {
+                            <span class="av-filter-pop__count">@Model.ActiveFilterCount</span>
+                        }
+                    </summary>
+                    <div class="av-filter-pop__panel">
+                        <div class="av-filter-pop__head">
+                            <strong>@T("Lọc tài khoản Staff", "Filter Staff accounts")</strong>
+                            <span class="av-caption">@T("Lọc theo trạng thái, ngày phát hành và sắp xếp", "Filter by status, issued date and sort")</span>
+                        </div>
+
+                        <label class="av-field">
+                            <span class="av-label">@T("Trạng thái", "Status")</span>
+                            <span class="av-control av-control--choice">
+                                <select name="trangThai">
+                                    <option value="">@T("Tất cả trạng thái", "All statuses")</option>
+                                    <option value="HoatDong" selected="@(Model.StatusFilter == "HoatDong")">@T("Hoạt động", "Active")</option>
+                                    <option value="BiKhoa" selected="@(Model.StatusFilter == "BiKhoa")">@T("Đã khóa", "Locked")</option>
+                                </select>
+                                @Html.Icon("chevron-down", 16)
+                            </span>
+                        </label>
+
+                        <div class="av-filter-pop__grid">
+                            <label class="av-field">
+                                <span class="av-label">@T("Phát hành từ ngày", "Issued from")</span>
+                                <span class="av-control" data-date-picker>
+                                    <input type="date" name="tuNgay" value="@Model.FromDate" />
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Đến ngày", "Issued to")</span>
+                                <span class="av-control" data-date-picker>
+                                    <input type="date" name="denNgay" value="@Model.ToDate" />
+                                </span>
+                            </label>
+                        </div>
+
+                        <label class="av-field">
+                            <span class="av-label">@T("Sắp xếp theo", "Sort by")</span>
+                            <span class="av-control av-control--choice">
+                                <select name="sapXep">
+                                    <option value="newest" selected="@(Model.Sort == "newest")">@T("Mới phát hành nhất", "Newest first")</option>
+                                    <option value="name" selected="@(Model.Sort == "name")">@T("Họ tên (A → Z)", "Full name (A → Z)")</option>
+                                    <option value="login" selected="@(Model.Sort == "login")">@T("Đăng nhập gần nhất", "Most recent sign-in")</option>
+                                </select>
+                                @Html.Icon("chevron-down", 16)
+                            </span>
+                        </label>
+
+                        <div class="av-filter-pop__foot">
+                            <a class="av-btn av-btn--ghost av-btn--sm" asp-action="Index">@T("Đặt lại", "Reset")</a>
+                            <button type="submit" class="av-btn av-btn--primary av-btn--sm">@T("Áp dụng bộ lọc", "Apply filters")</button>
+                        </div>
+                    </div>
+                </details>
+
+                <button type="submit" class="av-btn av-btn--primary">@T("Tìm kiếm", "Search")</button>
+                @if (Model.HasAnyFilter)
+                {
+                    <a class="av-btn av-btn--ghost" asp-action="Index">@T("Xóa lọc", "Clear")</a>
+                }
+            </form>
+
+            @if (Model.Accounts.Count == 0)
+            {
+                <p class="av-alert av-alert--info">@T("Chưa có tài khoản Staff phù hợp.", "No matching Staff accounts found.")</p>
+            }
+            else
+            {
+                <div class="admin-table">
+                    <table class="av-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">@T("Nhân viên / Email", "Staff / Email")</th>
+                                <th scope="col">@T("Mã NV", "Staff ID")</th>
+                                <th scope="col">@T("Tên đăng nhập", "Username")</th>
+                                <th scope="col">@T("Điện thoại", "Phone")</th>
+                                <th scope="col">@T("Trạng thái", "Status")</th>
+                                <th scope="col">@T("Đăng nhập cuối", "Last sign-in")</th>
+                                <th scope="col">@T("Thao tác", "Actions")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Model.Accounts)
+                            {
+                                var locked = row.Status == TrangThaiTaiKhoan.BiKhoa;
+                                <tr class="@(row.Id == id ? "is-selected" : null)">
+                                    <td>
+                                        <strong class="admin-account-name">@row.Name</strong>
+                                        <span class="admin-account-email">@(string.IsNullOrWhiteSpace(row.Email) ? "—" : row.Email)</span>
+                                    </td>
+                                    <td style="white-space:nowrap">@(string.IsNullOrWhiteSpace(row.StaffCode) ? "—" : row.StaffCode)</td>
+                                    <td style="white-space:nowrap">@row.Username</td>
+                                    <td style="white-space:nowrap">@(string.IsNullOrWhiteSpace(row.Phone) ? "—" : row.Phone)</td>
+                                    <td style="white-space:nowrap">
+                                        <span class="av-badge av-badge--@(locked ? "danger" : "success")">@StatusText(row.Status)</span>
+                                    </td>
+                                    <td style="white-space:nowrap;font-variant-numeric:tabular-nums">
+                                        @(row.LastLogin.HasValue ? row.LastLogin.Value.ToOffset(vn).ToString("dd/MM/yyyy HH:mm") : "—")
+                                    </td>
+                                    <td style="white-space:nowrap">
+                                        <div class="account-row-actions" role="group" aria-label="@T($"Thao tác cho {row.Name}", $"Actions for {row.Name}")">
+                                            <a href="@RowUrl(row.Id, "edit")" aria-haspopup="dialog">@T("Chỉnh sửa", "Edit")</a>
+                                            <a href="@RowUrl(row.Id, "password")" aria-haspopup="dialog">@T("Cấp mật khẩu", "Reset password")</a>
+                                            <a href="@RowUrl(row.Id, "status")" aria-haspopup="dialog" class="@(locked ? "account-unlock" : "account-lock")">@(locked ? T("Mở khóa", "Unlock") : T("Khóa", "Lock"))</a>
+                                            <a href="@RowUrl(row.Id, "info")" aria-haspopup="dialog">@T("Xem", "View")</a>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="av-pagination">
+                    @{
+                        var startIdx = ((Model.Page - 1) * Model.PageSize) + 1;
+                        var endIdx = Math.Min(Model.TotalFiltered, startIdx + Model.Accounts.Count - 1);
+                    }
+                    <span>@T($"Hiển thị {startIdx}–{endIdx} / {Model.TotalFiltered} tài khoản Staff · Trang {Model.Page}/{Model.TotalPages}", $"Showing {startIdx}–{endIdx} of {Model.TotalFiltered} Staff · Page {Model.Page}/{Model.TotalPages}")</span>
+                    @if (Model.TotalPages > 1)
+                    {
+                        <nav class="av-pagination__links">
+                            @if (Model.Page > 1)
+                            {
+                                <a href="@PageUrl(Model.Page - 1)">@T("Trước", "Previous")</a>
+                            }
+                            @for (var p = 1; p <= Model.TotalPages; p++)
+                            {
+                                if (p == Model.Page)
+                                {
+                                    <span class="is-current" aria-current="page">@p</span>
+                                }
+                                else
+                                {
+                                    <a href="@PageUrl(p)">@p</a>
+                                }
+                            }
+                            @if (Model.Page < Model.TotalPages)
+                            {
+                                <a href="@PageUrl(Model.Page + 1)">@T("Sau", "Next")</a>
+                            }
+                        </nav>
+                    }
+                </div>
+            }
+        </div>
+    </section>
+</div>
+
+@if (dialog == "create")
+{
+    <div class="av-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="staff-create-title">
+        <a class="av-modal__backdrop" href="@closeUrl" aria-label="@T("Đóng", "Close")"></a>
+        <form class="av-modal__panel" method="post" asp-action="Create">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="q" value="@Model.Search" />
+            <div class="av-modal__head">
+                <div class="admin-modal__head-main">
+                    <h2 class="av-modal__title" id="staff-create-title">@T("Phát hành tài khoản Staff mới", "Issue new Staff account")</h2>
+                    <span class="av-caption">@T("Tài khoản Staff có quyền bán vé và thu tiền tại quầy.", "Staff accounts can sell tickets and collect cash at the counter.")</span>
+                </div>
+                <a class="admin-modal__close" href="@closeUrl" aria-label="@T("Đóng", "Close")">@Html.Icon("x", 24)</a>
+            </div>
+            @if (TempData["StaffError"] is string err)
+            {
+                <p class="av-alert av-alert--danger" role="alert">@err</p>
+            }
+            <div class="manager-editor__row manager-editor__row--two">
+                <label class="av-field">
+                    <span class="av-label">@T("Họ và tên *", "Full name *")</span>
+                    <span class="av-control"><input name="name" maxlength="150" placeholder="Trần Thị Minh" required /></span>
+                </label>
+                <label class="av-field">
+                    <span class="av-label">@T("Mã nhân sự", "Staff code")</span>
+                    <span class="av-control"><input name="staffCode" maxlength="30" placeholder="NV-101" /></span>
+                </label>
+            </div>
+            <div class="manager-editor__row manager-editor__row--two">
+                <label class="av-field">
+                    <span class="av-label">@T("Tên đăng nhập *", "Username *")</span>
+                    <span class="av-control"><input name="username" minlength="3" maxlength="50" placeholder="staff.minh" required /></span>
+                </label>
+                <label class="av-field">
+                    <span class="av-label">@T("Số điện thoại", "Phone")</span>
+                    <span class="av-control"><input type="tel" name="phone" maxlength="20" placeholder="0909123456" /></span>
+                </label>
+            </div>
+            <label class="av-field">
+                <span class="av-label">@T("Email công việc *", "Work email *")</span>
+                <span class="av-control"><input type="email" name="email" maxlength="150" placeholder="minh.staff@aeroviet.vn" required /></span>
+            </label>
+            <label class="av-field">
+                <span class="av-label">@T("Mật khẩu khởi tạo * (tối thiểu 6 ký tự)", "Initial password * (min 6 chars)")</span>
+                <span class="av-control">
+                    <input type="text" name="password" id="staff-create-pw" minlength="6" maxlength="100" required />
+                    <button type="button" class="av-btn av-btn--ghost av-btn--sm" onclick="document.getElementById('staff-create-pw').value='Staff'+Math.floor(100000+Math.random()*900000)+'!'" style="margin-right:4px">@T("Tự sinh", "Generate")</button>
+                </span>
+            </label>
+            <div class="av-modal__foot">
+                <a class="av-btn av-btn--outline" href="@closeUrl">@T("Hủy", "Cancel")</a>
+                <button type="submit" class="av-btn av-btn--primary">@T("Phát hành tài khoản Staff", "Issue Staff account")</button>
+            </div>
+        </form>
+    </div>
+}
+
+@if (selected != null && dialog == "info")
+{
+    IReadOnlyList<AdminDetailField> fields = new[]
+    {
+        new AdminDetailField(T("Mã tài khoản", "Account ID"), selected.Id.ToString()),
+        new AdminDetailField(T("Mã nhân sự", "Staff code"), selected.StaffCode ?? "—"),
+        new AdminDetailField(T("Vai trò", "Role"), "Staff"),
+        new AdminDetailField(T("Tên đăng nhập", "Username"), selected.Username),
+        new AdminDetailField("Email", selected.Email ?? "—"),
+        new AdminDetailField(T("Điện thoại", "Phone"), selected.Phone ?? "—"),
+        new AdminDetailField(T("Ngày phát hành", "Issued"), selected.CreatedAt.HasValue ? selected.CreatedAt.Value.ToOffset(vn).ToString("dd/MM/yyyy HH:mm") : "—"),
+        new AdminDetailField(T("Đăng nhập cuối", "Last sign-in"), selected.LastLogin.HasValue ? selected.LastLogin.Value.ToOffset(vn).ToString("dd/MM/yyyy HH:mm") : "—"),
+        new AdminDetailField(T("Trạng thái", "Status"), StatusText(selected.Status))
+    };
+    @await Html.PartialAsync("_AccountInfoDialog", (selected.Name, fields, closeUrl))
+}
+
+@if (selected != null && dialog == "edit")
+{
+    <div class="av-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="staff-edit-title">
+        <a class="av-modal__backdrop" href="@closeUrl" aria-label="@T("Đóng", "Close")"></a>
+        <form class="av-modal__panel" method="post" asp-action="Update" asp-route-id="@selected.Id">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="q" value="@Model.Search" />
+            <div class="av-modal__head">
+                <div class="admin-modal__head-main">
+                    <h2 class="av-modal__title" id="staff-edit-title">@T("Chỉnh sửa thông tin Staff", "Edit Staff details")</h2>
+                    <strong>@selected.Name</strong><span class="av-caption">@selected.Username</span>
+                </div>
+                <a class="admin-modal__close" href="@closeUrl" aria-label="@T("Đóng", "Close")">@Html.Icon("x", 24)</a>
+            </div>
+            @if (TempData["StaffError"] is string err)
+            {
+                <p class="av-alert av-alert--danger" role="alert">@err</p>
+            }
+            <div class="manager-editor__row manager-editor__row--two">
+                <label class="av-field">
+                    <span class="av-label">@T("Họ và tên *", "Full name *")</span>
+                    <span class="av-control"><input name="name" value="@selected.Name" maxlength="150" required /></span>
+                </label>
+                <label class="av-field">
+                    <span class="av-label">@T("Mã nhân sự", "Staff code")</span>
+                    <span class="av-control"><input name="staffCode" value="@selected.StaffCode" maxlength="30" /></span>
+                </label>
+            </div>
+            <div class="manager-editor__row manager-editor__row--two">
+                <label class="av-field">
+                    <span class="av-label">@T("Email *", "Email *")</span>
+                    <span class="av-control"><input type="email" name="email" value="@selected.Email" maxlength="150" required /></span>
+                </label>
+                <label class="av-field">
+                    <span class="av-label">@T("Số điện thoại", "Phone")</span>
+                    <span class="av-control"><input type="tel" name="phone" value="@selected.Phone" maxlength="20" /></span>
+                </label>
+            </div>
+            <div class="av-modal__foot">
+                <a class="av-btn av-btn--outline" href="@closeUrl">@T("Hủy", "Cancel")</a>
+                <button type="submit" class="av-btn av-btn--primary">@T("Lưu thay đổi", "Save changes")</button>
+            </div>
+        </form>
+    </div>
+}
+
+@if (selected != null && dialog == "password")
+{
+    <div class="av-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="staff-pw-title">
+        <a class="av-modal__backdrop" href="@closeUrl" aria-label="@T("Đóng", "Close")"></a>
+        <form class="av-modal__panel" method="post" asp-action="ResetPassword" asp-route-id="@selected.Id">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="q" value="@Model.Search" />
+            <div class="av-modal__head">
+                <div class="admin-modal__head-main">
+                    <h2 class="av-modal__title" id="staff-pw-title">@T("Cấp phát mật khẩu mới cho Staff", "Issue new password for Staff")</h2>
+                    <strong>@selected.Name</strong><span class="av-caption">@selected.Username</span>
+                </div>
+                <a class="admin-modal__close" href="@closeUrl" aria-label="@T("Đóng", "Close")">@Html.Icon("x", 24)</a>
+            </div>
+            @if (TempData["StaffError"] is string err)
+            {
+                <p class="av-alert av-alert--danger" role="alert">@err</p>
+            }
+            <label class="av-field">
+                <span class="av-label">@T("Mật khẩu mới * (tối thiểu 6 ký tự)", "New password * (min 6 chars)")</span>
+                <span class="av-control">
+                    <input type="text" name="newPassword" id="staff-reset-pw" minlength="6" maxlength="100" required />
+                    <button type="button" class="av-btn av-btn--ghost av-btn--sm" onclick="document.getElementById('staff-reset-pw').value='Staff'+Math.floor(100000+Math.random()*900000)+'!'" style="margin-right:4px">@T("Tự sinh", "Generate")</button>
+                </span>
+            </label>
+            <p class="av-caption">@T("Mật khẩu cũ sẽ hết hiệu lực ngay lập tức sau khi lưu. Hãy gửi mật khẩu mới cho nhân viên.", "The previous password is invalidated immediately. Share the new password with the staff member.")</p>
+            <div class="av-modal__foot">
+                <a class="av-btn av-btn--outline" href="@closeUrl">@T("Hủy", "Cancel")</a>
+                <button type="submit" class="av-btn av-btn--primary">@T("Cấp mật khẩu mới", "Issue password")</button>
+            </div>
+        </form>
+    </div>
+}
+
+@if (selected != null && dialog == "status")
+{
+    var locked = selected.Status == TrangThaiTaiKhoan.BiKhoa;
+    var title = locked ? T("Mở khóa tài khoản Staff", "Unlock Staff account") : T("Khóa tài khoản Staff", "Lock Staff account");
+    <div class="av-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="staff-status-title">
+        <a class="av-modal__backdrop" href="@closeUrl" aria-label="@T("Đóng", "Close")"></a>
+        <form class="av-modal__panel" method="post" asp-action="SetStatus" asp-route-id="@selected.Id">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="q" value="@Model.Search" />
+            <input type="hidden" name="status" value="@(locked ? "HoatDong" : "BiKhoa")" />
+            <div class="av-modal__head">
+                <div class="admin-modal__head-main">
+                    <h2 class="av-modal__title" id="staff-status-title">@title</h2>
+                    <strong>@selected.Name</strong><span class="av-caption">@selected.Username</span>
+                </div>
+                <a class="admin-modal__close" href="@closeUrl" aria-label="@T("Đóng", "Close")">@Html.Icon("x", 24)</a>
+            </div>
+            <p>@(locked ? T("Nhân viên Staff sẽ có thể đăng nhập và bán vé tại quầy trở lại.", "This staff member will be able to sign in and sell tickets again.") : T("Nhân viên Staff sẽ bị ngưng quyền đăng nhập cho đến khi được mở khóa.", "This staff member will lose sign-in access until unlocked."))</p>
+            <div class="av-modal__foot">
+                <a class="av-btn av-btn--outline" href="@closeUrl">@T("Hủy", "Cancel")</a>
+                <button type="submit" class="av-btn @(locked ? "av-btn--primary" : "av-btn--danger")">@title</button>
+            </div>
+        </form>
+    </div>
+}

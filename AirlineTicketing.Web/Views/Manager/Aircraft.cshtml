@@ -1,0 +1,178 @@
+@model ManagerAircraftViewModel
+@{
+    ViewData["Title"] = T("Quản lý tàu bay & ghế Thương gia", "Aircraft & Business seats");
+    ViewData["ManagerNav"] = "aircraft";
+}
+
+<div class="admin-page">
+    <header class="admin-page-head">
+        <div class="admin-page-head__main">
+            <h1 class="admin-page-title">@T("Quản lý tàu bay & hạng ghế Thương gia", "Aircraft & Business Class seats")</h1>
+            <p class="admin-page-subtitle">@T("Tạo tàu bay, cấu hình sơ đồ ghế Thương gia (Business · giá 200% hạng Phổ thông) hoặc tạo hàng loạt theo dải hàng.", "Create aircraft, configure Business Class seats (200% of Economy fare), or bulk-assign rows.")</p>
+        </div>
+        <a class="av-btn av-btn--primary" href="/quan-ly/tau-bay?tao-moi=1#cau-hinh-tau-bay">
+            @Html.Icon("plus", 17)
+            <span>@T("Thêm tàu bay mới", "Add new aircraft")</span>
+        </a>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(Model.Message))
+    {
+        <div class="av-alert av-alert--@Model.MessageTone" role="@(Model.MessageTone == "danger" ? "alert" : "status")">
+            <span class="av-alert__icon">@Html.Icon(Model.MessageTone == "success" ? "check" : "info", 20)</span>
+            <div class="av-alert__body">
+                <span class="av-alert__title">@(Model.MessageTone == "success" ? T("Đã lưu cấu hình", "Saved") : T("Không thể lưu", "Could not save"))</span>
+                <span>@Model.Message</span>
+            </div>
+        </div>
+    }
+
+    <section class="admin-grid manager-grid--aircraft">
+        <article class="av-card admin-card">
+            <div class="av-card__body admin-card__body">
+                <div class="admin-card__head">
+                    <div class="admin-card__head-main">
+                        <h2 class="av-card__title">@T("Đội tàu bay khai thác", "Operating aircraft fleet")</h2>
+                        <span class="av-caption">@T("Tàu bay cũ chưa cấu hình riêng mặc định 5 hàng đầu là hạng Thương gia (200% giá vé thường).", "Existing aircraft default to the first 5 rows as Business Class (200% fare).")</span>
+                    </div>
+                </div>
+
+                <form class="admin-filters" method="get" action="/quan-ly/tau-bay" style="display:flex;gap:10px;align-items:flex-end;margin-bottom:14px">
+                    <label class="av-field" style="flex:1">
+                        <span class="av-label">@T("Tìm tàu bay", "Search aircraft")</span>
+                        <span class="av-control">
+                            <input type="search" name="q" value="@Model.Query" placeholder="@T("Mã tàu, tên dòng tàu hoặc hãng sản xuất", "Code, model or manufacturer")" autocomplete="off" />
+                            @Html.Icon("search", 17)
+                        </span>
+                    </label>
+                    <button type="submit" class="av-btn av-btn--outline">@T("Tìm kiếm", "Search")</button>
+                </form>
+
+                <div class="admin-table">
+                    <table class="av-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">@T("Mã tàu", "Code")</th>
+                                <th scope="col">@T("Tàu bay", "Aircraft")</th>
+                                <th scope="col">@T("Tổng ghế", "Seats")</th>
+                                <th scope="col">@T("Hạng Thương gia", "Business")</th>
+                                <th scope="col">@T("Trạng thái", "Status")</th>
+                                <th scope="col">@T("Thao tác", "Action")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Model.Rows)
+                            {
+                                <tr class="@(row.IsSelected ? "is-selected" : null)">
+                                    <td class="admin-catalog-code">
+                                        <a class="av-link" href="/quan-ly/tau-bay?id=@row.Id#cau-hinh-tau-bay">@row.Code</a>
+                                    </td>
+                                    <td>
+                                        <span class="admin-catalog-name">@row.Name</span>
+                                        <span class="admin-catalog-sub">@row.Manufacturer</span>
+                                    </td>
+                                    <td style="white-space:nowrap">@row.TotalSeats</td>
+                                    <td style="white-space:nowrap">
+                                        <span class="av-badge av-badge--warning">@row.BusinessSummary</span>
+                                    </td>
+                                    <td class="admin-table__result admin-table__result--@(row.IsActive ? "success" : "warning")" style="white-space:nowrap">
+                                        @(row.IsActive ? T("Hoạt động", "Active") : T("Bảo trì", "Maintenance"))
+                                    </td>
+                                    <td style="white-space:nowrap">
+                                        <a class="av-btn av-btn--sm @(row.IsSelected ? "av-btn--primary" : "av-btn--outline")"
+                                           href="/quan-ly/tau-bay?id=@row.Id#cau-hinh-tau-bay">
+                                            @T("Chọn ghế", "Edit seats")
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                            @if (Model.Rows.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="6" class="av-caption">@T("Không có tàu bay phù hợp.", "No matching aircraft.")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </article>
+
+        <aside id="cau-hinh-tau-bay" style="scroll-margin-top:80px">
+            <article class="av-card admin-card">
+                <form class="av-card__body admin-card__body admin-editor" method="post" action="/quan-ly/tau-bay">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@Model.SelectedId" />
+
+                    <div class="admin-card__head-main">
+                        <h2 class="av-card__title">
+                            @(Model.IsNew ? T("Thêm tàu bay mới", "Add new aircraft") : T($"Cấu hình tàu bay · {Model.Code}", $"Configure aircraft · {Model.Code}"))
+                        </h2>
+                        <span class="av-caption">
+                            @(Model.IsNew ? T("Nhập thông tin tàu bay và chọn vị trí ghế Thương gia bên dưới.", "Enter aircraft details and select Business Class seats below.") : T("Bấm chọn từng ghế hoặc dùng nút tạo hàng loạt rồi lưu lại.", "Select seats individually or in bulk, then save."))
+                        </span>
+                    </div>
+
+                    <div class="manager-editor__row manager-editor__row--two">
+                        <label class="av-field">
+                            <span class="av-label">@T("Mã tàu bay *", "Aircraft code *")</span>
+                            <span class="av-control">
+                                <input type="text" name="MaMayBay" value="@Model.Code" placeholder="VN-A322" required />
+                            </span>
+                        </label>
+                        <label class="av-field">
+                            <span class="av-label">@T("Tên tàu bay *", "Aircraft name *")</span>
+                            <span class="av-control">
+                                <input type="text" name="TenMayBay" value="@Model.Name" placeholder="Airbus A321neo" required />
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="manager-editor__row manager-editor__row--two">
+                        <label class="av-field">
+                            <span class="av-label">@T("Hãng sản xuất", "Manufacturer")</span>
+                            <span class="av-control">
+                                <input type="text" name="HangSanXuat" value="@Model.Manufacturer" placeholder="Airbus / Boeing / ATR" />
+                            </span>
+                        </label>
+                        <label class="av-field">
+                            <span class="av-label">@T("Tổng số ghế *", "Total seats *")</span>
+                            <span class="av-control">
+                                <input type="number" name="SoGhe" min="6" max="600" value="@Model.TotalSeats" required />
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="manager-editor__row manager-editor__row--two">
+                        <label class="av-field">
+                            <span class="av-label">@T("Năm khai thác", "Entry year")</span>
+                            <span class="av-control">
+                                <input type="number" name="NamKhaiThac" min="1950" max="2100" value="@Model.EntryYear" placeholder="2025" />
+                            </span>
+                        </label>
+                        <label class="av-field">
+                            <span class="av-label">@T("Trạng thái", "Status")</span>
+                            <span class="av-control av-control--choice">
+                                <select name="TrangThai">
+                                    <option value="HoatDong" selected="@(Model.IsActive)">@T("Hoạt động", "Active")</option>
+                                    <option value="BaoTri" selected="@(!Model.IsActive)">@T("Bảo trì", "Maintenance")</option>
+                                </select>
+                                @Html.Icon("chevron-down", 17)
+                            </span>
+                        </label>
+                    </div>
+
+                    <partial name="_AircraftSeatEditor" model="Model.SeatEditor" />
+
+                    <div class="admin-editor__actions">
+                        <a class="av-btn av-btn--outline" href="/quan-ly/tau-bay">@T("Hủy", "Cancel")</a>
+                        <button type="submit" class="av-btn av-btn--primary">
+                            @Html.Icon("check", 16)
+                            <span>@(Model.IsNew ? T("Tạo tàu bay", "Create aircraft") : T("Lưu cấu hình ghế", "Save seat layout"))</span>
+                        </button>
+                    </div>
+                </form>
+            </article>
+        </aside>
+    </section>
+</div>

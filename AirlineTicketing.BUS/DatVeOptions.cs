@@ -1,3 +1,5 @@
+using AirlineTicketing.Domain;
+
 namespace AirlineTicketing.BUS;
 
 public sealed class DatVeOptions
@@ -7,6 +9,6 @@ public sealed class DatVeOptions
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
         {
             ["PhoThong"] = 1m,
-            ["ThuongGia"] = 1.8m
+            ["ThuongGia"] = AircraftSeatLayout.BusinessFareMultiplier
         };
 }

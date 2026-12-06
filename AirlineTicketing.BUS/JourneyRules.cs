@@ -27,7 +27,7 @@ public sealed record FareClass(string Code, string Name, decimal Multiplier);
 public static class JourneyRules
 {
     public static FareClass Economy { get; } = new("PhoThong", "Phổ thông", 1m);
-    public static FareClass Business { get; } = new("ThuongGia", "Thương gia", 1.8m);
+    public static FareClass Business { get; } = new("ThuongGia", "Thương gia", AircraftSeatLayout.BusinessFareMultiplier);
     public static IReadOnlyList<FareClass> Cabins { get; } = Array.AsReadOnly(new[] { Economy, Business });
     public static FareClass Cabin(string? value) => value?.Trim().ToLowerInvariant() switch
     {

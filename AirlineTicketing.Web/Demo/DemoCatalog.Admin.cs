@@ -40,7 +40,7 @@ public static partial class DemoCatalog
             new AdminActivityRow("09:50", AdminName, "Cập nhật phí dịch vụ · CFG-102", "Thành công", "success"),
             new AdminActivityRow("09:43", "Lê Quốc Long", "Xuất vé · AV8K2M", "Thành công", "success"),
             new AdminActivityRow("09:15", AdminName, "Tạo tài khoản Manager", "Thành công", "success"),
-            new AdminActivityRow("08:52", "Hệ thống", "Đối soát thanh toán VNPay", "Thành công", "success")
+            new AdminActivityRow("08:52", "Hệ thống", "Đối soát thanh toán", "Thành công", "success")
         },
         Attention = new[]
         {
@@ -363,7 +363,7 @@ public static partial class DemoCatalog
                 "Cập nhật phí dịch vụ", "CFG-102", "Thành công", "success"),
             new AdminAuditRow("01/11/2026 / 09:43:06", "Lê Quốc Long / Manager",
                 "Xuất vé điện tử", Pnr, "Thành công", "success"),
-            new AdminAuditRow("01/11/2026 / 09:42:18", "Cổng VNPay / Hệ thống",
+            new AdminAuditRow("01/11/2026 / 09:42:18", "Hệ thống",
                 "Xác nhận thanh toán", TransactionCode, "Thành công", "success"),
             new AdminAuditRow("01/11/2026 / 09:30:02", "Nguyễn Minh Anh / Khách hàng",
                 "Tạo đặt chỗ", Pnr, "Thành công", "success"),

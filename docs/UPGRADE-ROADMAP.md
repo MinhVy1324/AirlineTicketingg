@@ -1,7 +1,7 @@
 # Lộ trình nâng cấp đồ án AirlineTicketing
 
-Phạm vi được chọn: hoàn thiện đồ án/demo trước, sau đó tích hợp cổng thanh toán sandbox.
-Ngày cập nhật: 20/11/2026.
+Phạm vi được chọn: hoàn thiện đồ án với thẻ mô phỏng, VietQR và thu tiền tại quầy.
+Ngày cập nhật: 05/12/2026.
 
 ## Các bước
 
@@ -11,7 +11,6 @@ Ngày cập nhật: 20/11/2026.
 | 2 | Bộ lọc hãng/giờ/giá có xử lý thật; giữ bộ lọc khi đổi ngày/sắp xếp; số lượng theo dữ liệu | Đã triển khai; có kiểm thử HTTP với PostgreSQL |
 | 3 | Khứ hồi; đặt nhiều hành khách; phân loại người lớn/trẻ em/em bé; hạng vé được truyền xuyên suốt | Đã triển khai cho demo; có migration và kiểm thử PostgreSQL |
 | 4 | Đăng ký và khôi phục mật khẩu, các trang điều kiện, bảo mật, đổi/hoàn và mã ưu đãi dùng được | Đã triển khai cho demo và kiểm thử với PostgreSQL |
-| 5 | VNPAY Sandbox, xác minh chữ ký và số tiền, IPN chống trùng, đối soát và hoàn tiền | Đã triển khai và kiểm thử nội bộ. Cần cấu hình merchant và địa chỉ HTTPS để thử với VNPAY |
 | 6 | Điện thoại, bàn phím, khả năng tiếp cận, gửi lại email, kiểm thử tải và diễn tập khôi phục | Đã triển khai và kiểm chứng cục bộ |
 | 7 | Hoàn tất đổi và hoàn vé theo yêu cầu của khách | Đã triển khai cho thanh toán mô phỏng |
 | 8 | Xử lý đặt chỗ bị ảnh hưởng khi hãng hủy hoặc đổi lịch bay | Đã triển khai cho demo |
@@ -26,7 +25,7 @@ Ngày cập nhật: 20/11/2026.
 - Sau khi xác nhận thông tin hợp lệ, hệ thống tạo đặt chỗ chờ thanh toán và vé tạm giữ trong transaction. Các phiên khác thấy ghế đang giữ ngay tại bước thanh toán.
 - Giá và hạn giữ được lưu trong đặt chỗ. Tải lại trang hoặc gửi lại cùng biểu mẫu không gia hạn hay tạo đơn mới. Đổi ghế/gói dịch vụ thay thế chỗ cũ trong cùng transaction và giữ nguyên hạn còn lại.
 - Thanh toán dùng lại đặt chỗ đã giữ. Gửi lặp không tạo thêm giao dịch hay phát hành thêm vé. Đơn quá hạn bị chặn; job nền trả ghế.
-- Thanh toán thẻ hiện là **mô phỏng nội bộ**, chỉ nhận `4242424242424242` hoặc `5555555555554444`. Chưa có kết nối VNPAY/MoMo sandbox và không dùng thẻ thật.
+- Thanh toán thẻ hiện là **mô phỏng nội bộ**, chỉ nhận `4242424242424242` hoặc `5555555555554444`. Chỉ sử dụng thẻ thử.
 - Chuyển khoản vẫn chờ nhân viên xác nhận. Khách báo đã chuyển không tự phát hành vé.
 - Xem xác nhận, QR chuyển khoản, tải PDF và báo chuyển khoản yêu cầu phiên đặt chỗ hoặc tài khoản có quyền; biết PNR không đủ để xem đơn.
 - Không sửa hồ sơ hành khách đã tồn tại khi đơn mới gửi cùng giấy tờ nhưng khác họ tên/ngày sinh.
@@ -67,7 +66,7 @@ Bước 2 chỉ bổ sung hợp đồng tìm kiếm, không đổi cấu trúc b
 - Trang kiểm tra, xác nhận, Vé của tôi, tra cứu, chuyển khoản, PDF và nội dung email thể hiện đủ các chặng/hành khách. Tra cứu công khai vẫn che thông tin cá nhân.
 - Báo cáo tiền thu/hoàn phân bổ theo giá lưu ở từng chặng, giữ nguyên tổng sau làm tròn; không dồn cả vé khứ hồi vào tuyến đầu.
 - Đổi trực tuyến đơn nhóm/khứ hồi/Thương gia chưa nằm trong bước này: giao diện yêu cầu liên hệ hỗ trợ. Yêu cầu hoàn demo áp dụng **toàn bộ đặt chỗ**, trừ một phí hoàn/đặt chỗ và phí dịch vụ/hành lý không hoàn; chưa hỗ trợ tách khách/tách chặng để đổi hoặc hoàn riêng.
-- Thanh toán vẫn là mô phỏng nội bộ; cổng sandbox bên ngoài thuộc bước 5.
+- Thanh toán vẫn là mô phỏng nội bộ; VietQR được nhân viên đối soát bằng chứng từ.
 
 Migration mới: 20261120092414_JourneyBookings bổ sung loại khách, người đi cùng và thành phần giá ở từng vé, tên liên hệ, đồng thời loại ghế trống của em bé khỏi chỉ mục ghế đang sử dụng. Migration giữ nguyên dữ liệu đặt chỗ và vé cũ. Đã sao lưu database demo trước khi áp dụng.
 
@@ -84,16 +83,6 @@ Kiểm chứng bước 3: **113/113 test đạt, không bỏ qua**, gồm Postgr
 - Khi yêu cầu hoàn, phần phí dịch vụ không hoàn là khoản thực trả sau ưu đãi. Migration 20261120131529_BookingPromotions lưu mã và số tiền giảm vào đặt chỗ.
 
 Đã chạy 116/116 kiểm thử thành công với PostgreSQL. Kiểm thử xuyên suốt đọc liên kết từ hộp thư demo, đăng ký, đăng nhập, đặt lại mật khẩu và kiểm tra phiên cũ hết hiệu lực. Các ca thanh toán kiểm tra ngưỡng ưu đãi, gửi lặp, bỏ mã, tổng tiền cũ và thanh toán đơn khứ hồi đã giảm giá.
-
-## Bước 5: VNPAY Sandbox
-
-- Checkout dùng tổng tiền đã chốt, kể cả ưu đãi, để tạo giao dịch VNPAY. Giao dịch đang chờ dùng lại mã tham chiếu khi khách thử tiếp.
-- IPN và tác vụ truy vấn của nhân viên chỉ ghi nhận sau khi xác minh chữ ký, điểm thanh toán, mã giao dịch và số tiền. Trang khách quay về chỉ hiển thị trạng thái từ hệ thống.
-- Tổng tiền sai và thông báo trùng được xử lý trước khi phát hành. Khoản đã thu khi đơn hết hạn hoặc đã có giao dịch khác được đưa vào danh sách hoàn toàn bộ.
-- Nhân viên có thể truy vấn giao dịch và gửi lệnh hoàn được duyệt. Lệnh đã gửi chờ tra soát nếu cổng chưa trả kết quả xác minh được.
-- Migration `20261120141539_VnpaySandbox` thêm thông tin đối soát và mã yêu cầu hoàn. Cách bật và thử với merchant nằm trong [hướng dẫn VNPAY Sandbox](VNPAY-SANDBOX.md).
-
-Đã đạt 120/120 kiểm thử PostgreSQL. Các ca VNPAY kiểm tra tiền và chữ ký, xác nhận lặp, phản hồi đến muộn sau khi hết giữ chỗ hoặc sau khi đã thử lại, truy vấn của nhân viên, hoàn một phần và ngăn gửi lại lệnh hoàn với kết quả chưa xác minh.
 
 ## Bước 6: khả năng tiếp cận và vận hành
 
@@ -113,14 +102,14 @@ Xem cách chạy lại tại [Hướng dẫn vận hành](OPERATIONS.md).
 - Khi xác nhận, hệ thống kiểm tra giờ bay và ghế tiêu chuẩn, chuyển ghế, giữ mã đặt chỗ, phát hành số vé mới và xếp hàng gửi email cập nhật. Có thể tải PDF mới ngay. Nếu chuyến mới không còn phù hợp, khách có thể hủy yêu cầu và gửi lại với chuyến khác.
 - Chuyến đắt hơn thu thêm phần chênh lệch và phí đổi. Chuyến rẻ hơn thu phí đổi và giữ nguyên giá trị vé đã ghi nhận. Phí đổi đã thu không được hoàn.
 - Với đơn đã thanh toán bằng thẻ mô phỏng, khách gửi yêu cầu hoàn, nhân viên duyệt số tiền rồi chọn **Hoàn tất hoàn vé demo**. Hệ thống hoàn toàn bộ đặt chỗ, giải phóng ghế mọi chặng và cập nhật lịch sử. Nếu trước đó có thu thêm khi đổi chuyến, tiền hoàn được phân bổ theo từng giao dịch.
-- Đơn nhóm, khứ hồi và Thương gia cần hỗ trợ để đổi chuyến. VNPAY Sandbox dùng màn hình đối soát để hoàn. Dữ liệu seed từ trước có thể minh họa danh sách yêu cầu. Dùng đặt chỗ tạo mới bằng thanh toán mô phỏng để trình diễn đầy đủ.
+- Đơn nhóm, khứ hồi và Thương gia cần hỗ trợ để đổi chuyến. VietQR dùng màn hình đối soát để hoàn. Dữ liệu seed từ trước có thể minh họa danh sách yêu cầu. Dùng đặt chỗ tạo mới bằng thanh toán mô phỏng để trình diễn đầy đủ.
 - Migration `20261120151624_DemoAfterSales` lưu báo giá, chuyến gốc tại thời điểm duyệt, phí đổi đã thu và cho phép liên kết nhiều khoản hoàn của cùng yêu cầu.
 
-Đã chạy 123/123 kiểm thử PostgreSQL. Các ca kiểm tra việc đổi rồi hoàn cùng một đơn, từ chối xác nhận sai giá hoặc sai chủ vé, giữ nguyên vé nếu chuyến thay thế bị hủy, xử lý yêu cầu lặp, hoàn cả hai chặng của một gia đình và kiểm tra lệnh VNPAY vẫn chờ xác nhận từ cổng. Đã áp dụng migration trên dữ liệu demo sau khi sao lưu và đối chiếu số đặt chỗ, vé, giao dịch và yêu cầu.
+Đã chạy 123/123 kiểm thử PostgreSQL. Các ca kiểm tra việc đổi rồi hoàn cùng một đơn, từ chối xác nhận sai giá hoặc sai chủ vé, giữ nguyên vé nếu chuyến thay thế bị hủy, xử lý yêu cầu lặp, hoàn cả hai chặng của một gia đình. Đã áp dụng migration trên dữ liệu demo sau khi sao lưu và đối chiếu số đặt chỗ, vé, giao dịch và yêu cầu.
 
 ## Bước 8: chuyến bị hủy hoặc đổi lịch
 
-- Khi nhân viên hủy hoặc đổi lịch chuyến chưa khởi hành, hệ thống ghi lịch cũ và lịch mới trên từng đặt chỗ bị ảnh hưởng. Đơn chưa xác nhận được giải phóng toàn bộ ghế. VNPAY nhận tiền đến muộn đi qua luồng đối soát hiện hành.
+- Khi nhân viên hủy hoặc đổi lịch chuyến chưa khởi hành, hệ thống ghi lịch cũ và lịch mới trên từng đặt chỗ bị ảnh hưởng. Đơn chưa xác nhận được giải phóng toàn bộ ghế.
 - Khách xem chặng bị ảnh hưởng trong **Vé của tôi**. Trang tra cứu đã xác thực và trang thanh toán thành công cũng hiện cảnh báo. PDF và gửi lại vé tạm dừng đến khi xử lý xong các chặng bị ảnh hưởng. Email được xếp hàng trong cùng giao dịch với cập nhật lịch.
 - Khách có thể chấp nhận lịch mới nếu thứ tự và thời gian các chặng vẫn hợp lệ. Lịch cập nhật lần nữa thay thế thông báo cũ, nên nút xác nhận của lần cũ hết hiệu lực.
 - Nhân viên mở **Biến động chuyến bay**, thống nhất với khách rồi chọn chuyến thay thế cùng tuyến. Hệ thống phân bổ đủ ghế cho cả nhóm ở chặng đó, giữ mã PNR, giá đã thu và vé các chặng còn lại. Phí đổi trong trường hợp này là 0 ₫.

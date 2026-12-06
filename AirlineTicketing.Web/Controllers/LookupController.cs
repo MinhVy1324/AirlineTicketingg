@@ -62,6 +62,9 @@ public sealed class LookupController(DatVeBUS datVeBUS, AppDbContext db) : Contr
                     : T($"Ghế {x.SoGhe} · {x.HanhLyXachTayKg} kg xách tay + {x.HanhLyKyGuiKg} kg ký gửi",
                         $"Seat {x.SoGhe} · {x.HanhLyXachTayKg} kg carry-on + {x.HanhLyKyGuiKg} kg checked")) +
                 T($" · Vé {x.MaVe}", $" · Ticket {x.MaVe}")).ToArray(),
+            Passes = BoardingPassBuilder.FromDto(booking, MaskWords),
+            PassengerCount = Math.Max(1, booking.Ves.Select(x => x.HanhKhach.HoTen + "|" + x.HanhKhach.SoHoChieu).Distinct().Count()),
+            CanDownloadPdf = !disrupted && booking.TrangThai == nameof(TrangThaiDatVe.DaXacNhan),
             Pnr = booking.MaDatVe,
             BookingStatus = disrupted ? T("Cần xử lý lịch bay", "Schedule support required") : booking.TrangThai,
             TicketStatus = disrupted ? T("Chờ cập nhật hành trình", "Awaiting itinerary update") : ticket.TrangThai,

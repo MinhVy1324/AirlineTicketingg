@@ -1,4 +1,6 @@
 @model AccountFormViewModel
+@using AirlineTicketing.Web.Infrastructure.Email
+@inject IEmailSender Sender
 @{
     ViewData["Title"] = T("Quên mật khẩu", "Forgot your password?");
 }
@@ -6,24 +8,73 @@
     <section class="av-card account-form">
         <div class="av-card__body av-card__stack">
             <h1 class="av-page-title">@ViewData["Title"]</h1>
-            @if (Model.Sent)
+            @if (Model.IssuedPassword is { } password)
+            {
+                <dialog open id="recovery-result" class="av-card recovery-dialog" aria-labelledby="recovery-heading">
+                    <div class="av-card__body av-card__stack">
+                        <h2 class="av-page-title" id="recovery-heading">@T("Đã xác minh tài khoản", "Account verified")</h2>
+                        <p>@(Sender is FileEmailSender
+                            ? T("Hệ thống đã cấp mật khẩu mới và xếp thư vào hộp thư giả lập.", "Your new password has been issued and queued for the demo mailbox.")
+                            : T("Hệ thống đã cấp mật khẩu mới và xếp thư gửi đến Gmail của bạn.", "Your new password has been issued and queued for delivery to your Gmail."))</p>
+                        <div><span class="av-label">@T("Mật khẩu đăng nhập mới", "New sign-in password")</span>
+                            <code class="recovery-password" dir="ltr">@password</code></div>
+                        <a class="av-btn av-btn--primary" href="/dang-nhap">@T("Đến trang đăng nhập", "Go to sign in")</a>
+                    </div>
+                </dialog>
+            }
+            else if (Model.Sent && Model.Token is not null)
+            {
+                <p role="status">@(Sender is FileEmailSender
+                    ? T("Nếu Gmail khớp với tài khoản, mã xác minh sẽ xuất hiện trong hộp thư giả lập của bản demo.", "If the Gmail address matches an account, the code will appear in the demo mailbox.")
+                    : T("Nếu Gmail khớp với tài khoản, bạn sẽ nhận được mã xác minh qua Gmail.", "If the Gmail address matches an account, a verification code will arrive in your Gmail."))</p>
+                <form class="av-stack av-gap-16" method="post" action="/quen-mat-khau/xac-nhan">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="Token" value="@Model.Token" />
+                    @if (Model.Error is { } codeError) { <p class="auth__error" role="alert">@codeError</p> }
+                    <label class="av-field">
+                        <span class="av-label">@T("Mã xác minh 8 chữ số", "8-digit verification code")</span>
+                        <span class="av-control"><input name="Code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required /></span>
+                        <span class="av-caption">@T($"Mã có hiệu lực {PasswordRecovery.Minutes} phút.", $"The code is valid for {PasswordRecovery.Minutes} minutes.")</span>
+                    </label>
+                    <button type="submit" class="av-btn av-btn--primary">@T("Xác minh và nhận mật khẩu", "Verify and get password")</button>
+                    <a class="av-link" href="/quen-mat-khau">@T("Yêu cầu mã mới", "Request another code")</a>
+                </form>
+            }
+            else if (Model.Sent)
             {
                 <p class="av-alert av-alert--info" role="status">@T("Nếu email đủ điều kiện, AeroViet sẽ gửi liên kết trong hộp thư. Liên kết có hiệu lực 30 phút.", "If the email is eligible, AeroViet will send a link to the inbox. The link is valid for 30 minutes.")</p>
             }
             else
             {
-                <p>@T("Nhập email của tài khoản khách hàng để nhận liên kết đặt lại mật khẩu.", "Enter the email for your customer account to receive a password reset link.")</p>
+                <p>@T("Nhập Gmail đã lưu trong hồ sơ để nhận mã khôi phục. Tài khoản cũ có thể dùng email đăng nhập.", "Enter the Gmail address in your profile to receive a recovery code. Older accounts can use their sign-in email.")</p>
                 <form class="av-stack av-gap-16" method="post" action="/quen-mat-khau">
                     @Html.AntiForgeryToken()
                     @if (Model.Error is { } error) { <p class="auth__error" role="alert">@error</p> }
                     <label class="av-field">
-                        <span class="av-label">Email</span>
+                        <span class="av-label">@T("Gmail của tài khoản", "Account Gmail address")</span>
                         <span class="av-control"><input type="email" name="Email" value="@Model.Email" autocomplete="email" maxlength="254" required /></span>
                     </label>
-                    <button type="submit" class="av-btn av-btn--primary">@T("Gửi liên kết", "Send link")</button>
+                    <details>
+                        <summary>@T("Nhiều tài khoản cùng dùng Gmail này?", "Several accounts use this Gmail address?")</summary>
+                        <label class="av-field"><span class="av-label">@T("Tên đăng nhập cần khôi phục", "Username to recover")</span>
+                            <span class="av-control"><input name="Username" value="@Model.Username" autocomplete="username" maxlength="@RegisterViewModel.MaxUsernameLength" /></span></label>
+                    </details>
+                    <button type="submit" class="av-btn av-btn--primary">@T("Gửi yêu cầu khôi phục", "Request recovery")</button>
                 </form>
             }
             <a class="av-link" href="/dang-nhap">@T("Quay lại đăng nhập", "Back to sign in")</a>
         </div>
     </section>
 </div>
+@section Scripts {
+    @if (Model.IssuedPassword is not null)
+    {
+        <script>
+            const result = document.getElementById('recovery-result');
+            if (typeof result.showModal === 'function') {
+                result.close();
+                result.showModal();
+            }
+        </script>
+    }
+}

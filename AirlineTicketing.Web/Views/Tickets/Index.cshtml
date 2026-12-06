@@ -84,16 +84,59 @@
                         <strong class="av-num">@ticket.PriceText</strong>
                     </div>
 
-                    <span class="pnr-card__link @(ticket.NoteTone == "warning" ? "is-warning" : null)">
-                        @ticket.NoteText
-                    </span>
-
-                    @if (!string.IsNullOrWhiteSpace(ticket.ActionText) && !string.IsNullOrWhiteSpace(ticket.ActionHref))
+                    @if (!string.IsNullOrWhiteSpace(ticket.DetailHref))
                     {
-                        <a class="av-btn av-btn--outline av-btn--sm pnr-card__action" href="@ticket.ActionHref"
-                           aria-label="@ticket.ActionText @ticket.Pnr">
-                            @ticket.ActionText
+                        <a class="pnr-card__link pnr-card__link--action" href="@ticket.DetailHref">
+                            @ticket.NoteText @Html.Icon("arrow-right", 14)
                         </a>
+                    }
+                    else
+                    {
+                        <span class="pnr-card__link @(ticket.NoteTone == "warning" ? "is-warning" : ticket.NoteTone == "danger" ? "is-danger" : null)">
+                            @ticket.NoteText
+                        </span>
+                    }
+
+                    <div class="pnr-card__actions">
+                        @if (ticket.Passes is { Count: > 0 })
+                        {
+                            <button type="button" class="av-btn av-btn--primary av-btn--sm pnr-card__action"
+                                    data-open-dialog="ticket-pass-@ticket.Pnr" aria-label="@ticket.ActionText @ticket.Pnr">
+                                @Html.Icon("ticket", 15)
+                                <span>@ticket.ActionText</span>
+                            </button>
+                        }
+                    </div>
+
+                    @if (ticket.Passes is { Count: > 0 })
+                    {
+                        <dialog class="ticket-dialog" id="ticket-pass-@ticket.Pnr" aria-labelledby="ticket-pass-title-@ticket.Pnr">
+                            <div class="ticket-dialog__head">
+                                <div>
+                                    <span class="ticket-dialog__eyebrow">@T("VÉ ĐIỆN TỬ", "E-TICKET")</span>
+                                    <h2 class="ticket-dialog__title" id="ticket-pass-title-@ticket.Pnr">@ticket.RouteText</h2>
+                                    <span class="ticket-dialog__sub">PNR <strong>@ticket.Pnr</strong> · @ticket.PassengerText · @ticket.Passes.Count @T("thẻ vé", "passes")</span>
+                                </div>
+                                <button type="button" class="ticket-dialog__close" data-close-dialog aria-label="@T("Đóng", "Close")">@Html.Icon("x", 18)</button>
+                            </div>
+                            <div class="ticket-dialog__body">
+                                <partial name="_BoardingPasses" model="ticket.Passes" />
+                            </div>
+                            <div class="ticket-dialog__foot">
+                                <span class="av-caption">@T("Vui lòng có mặt tại quầy thủ tục trước giờ khởi hành ít nhất 60 phút.", "Please arrive at check-in at least 60 minutes before departure.")</span>
+                                <div class="av-row av-gap-8 av-wrap">
+                                    @if (ticket.CanDownloadPdf)
+                                    {
+                                        <a class="av-btn av-btn--outline av-btn--sm" href="/ve/@ticket.Pnr/pdf" data-feedback-download>@Html.Icon("download", 15) <span>@T("Tải PDF", "Download PDF")</span></a>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(ticket.DetailHref))
+                                    {
+                                        <a class="av-btn av-btn--outline av-btn--sm" href="@ticket.DetailHref">@T("Chi tiết đặt chỗ", "Booking details")</a>
+                                    }
+                                    <button type="button" class="av-btn av-btn--primary av-btn--sm" data-close-dialog>@T("Đóng", "Close")</button>
+                                </div>
+                            </div>
+                        </dialog>
                     }
                 </article>
             }
@@ -107,7 +150,7 @@
             </div>
         </section>
 
-        <section class="ticket-detail" aria-label="@T("Chi tiết đặt chỗ", "Booking details")">
+        <section class="ticket-detail" id="ticket-detail" aria-label="@T("Chi tiết đặt chỗ", "Booking details")">
             @if (detail.NeedsScheduleSupport)
             {
                 <div class="av-alert av-alert--warning" role="status">
@@ -151,6 +194,12 @@
                     }
                     <div class="av-row av-row--between av-gap-12">
                         <h2 class="av-card__title">@T("Chi tiết đặt chỗ", "Booking details") · @detail.Pnr</h2>
+                        @if (detail.Passes.Count > 0)
+                        {
+                            <button type="button" class="av-btn av-btn--primary av-btn--sm" data-open-dialog="ticket-pass-@detail.Pnr">
+                                @Html.Icon("ticket", 15) <span>@T("Xem vé", "View ticket")</span>
+                            </button>
+                        }
                         @if (detail.HasIssuedTicket)
                         {
                             <div class="av-row av-gap-8 av-wrap">
@@ -215,6 +264,51 @@
                 </div>
             </article>
 
+            @if (detail.Invoice is { } invoice)
+            {
+                <article class="av-card"><div class="av-card__body av-stack av-gap-16">
+                    <div class="av-row av-row--between av-gap-12 av-wrap">
+                        <h2 class="av-card__title">@T("Hóa đơn đặt chỗ", "Booking invoice") · @detail.Pnr</h2>
+                    </div>
+                    <div class="ticket-invoice-totals">
+                        <div><span>@T("Tổng đặt vé", "Booking total")</span><strong>@invoice.Amount(invoice.Booking.TongTien)</strong></div>
+                        <div><span>@T("Đã thu", "Collected")</span><strong>@invoice.Amount(invoice.Collected)</strong></div>
+                        <div><span>@T("Đã hoàn", "Refunded")</span><strong>@invoice.Amount(invoice.Refunded)</strong></div>
+                        <div><span>@T("Thu ròng", "Net collected")</span><strong>@invoice.Amount(invoice.Collected - invoice.Refunded)</strong></div>
+                    </div>
+                    <div class="ticket-invoice-lines">
+                        <h3>@T("Chi tiết giá vé", "Fare details")</h3>
+                        @foreach (var ticket in invoice.Booking.Ves.OrderBy(v => v.ChuyenBay.GioKhoiHanh).ThenBy(v => v.Id))
+                        {
+                            <div class="ticket-invoice-line">
+                                <div><strong>@ticket.HanhKhach.HoTen.ToUpperInvariant()</strong><span>@ticket.ChuyenBay.SoHieu · @ticket.ChuyenBay.TuyenBay.SanBayDi.MaSanBay → @ticket.ChuyenBay.TuyenBay.SanBayDen.MaSanBay · @T("Ghế", "Seat") @ticket.SoGhe</span><small>@T("Mã vé", "Ticket") @ticket.MaVe</small></div>
+                                <div class="ticket-invoice-line__price"><strong>@invoice.Amount(ticket.GiaVe)</strong><span>@T("Thuế và phí", "Taxes and fees") @invoice.Amount(InvoiceDetail.Fees(ticket))</span></div>
+                            </div>
+                        }
+                        @if (invoice.Booking.GiamGia > 0)
+                        {
+                            <div class="ticket-invoice-line"><span>@T("Ưu đãi", "Discount") @invoice.Booking.MaKhuyenMai</span><strong>−@invoice.Amount(invoice.Booking.GiamGia)</strong></div>
+                        }
+                    </div>
+                    @if (invoice.Collections.Count == 0)
+                    {
+                        <p class="av-caption">@T("Chưa có giao dịch thu thành công.", "No successful collection yet.")</p>
+                    }
+                    else
+                    {
+                        <div class="ticket-invoice-transactions">
+                        @foreach (var payment in invoice.Collections.OrderBy(p => p.NgayHoanTat ?? p.NgayTao))
+                        {
+                            <div><span>@payment.NhaCungCap · @InvoiceDetail.DateTimeText(payment.NgayHoanTat ?? payment.NgayTao)</span><strong>@invoice.Amount(payment.SoTien)</strong></div>
+                        }
+                        @foreach (var refund in invoice.Refunds)
+                        {
+                            <div><span>@T("Hoàn tiền", "Refund") · @InvoiceDetail.DateTimeText(refund.NgayHoanTat ?? refund.NgayTao)</span><strong>−@invoice.Amount(refund.SoTien)</strong></div>
+                        }
+                        </div>
+                    }
+                </div></article>
+            }
             <article class="av-card">
                 <div class="av-card__body av-card__stack">
                     <h2 class="av-card__title">@T("Điều kiện đổi / hoàn", "Change and refund conditions")</h2>

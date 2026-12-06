@@ -15,8 +15,30 @@ public static class DbSeeder
         await BookingCheckoutService.LockAsync(db, ct);
         if (!await db.TaiKhoans.AnyAsync(ct))
             await SeedDemoDataAsync(db, ct);
+        await AddDemoStaffAsync(db, now, ct);
         await AddMissingFlightsAsync(db, now, ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private static async Task AddDemoStaffAsync(AppDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        var staff = new[]
+        {
+            ("staff", "Nhân viên quầy vé", VaiTro.Staff, QuyenQuanLy.Khong, "Demo-QuayVe-2026"),
+            ("manager.khuyenmai", "Quản lý khuyến mãi", VaiTro.Manager, QuyenQuanLy.KhuyenMai, "Demo-UuDai-2026"),
+            ("manager.khachhang", "Quản lý khách hàng", VaiTro.Manager, QuyenQuanLy.TaiKhoanKhachHang, "Demo-KhachHang-2026")
+        };
+        foreach (var (username, name, role, permissions, password) in staff)
+        {
+            var email = username + "@example.test";
+            if (await db.TaiKhoans.AnyAsync(x => x.TenDangNhap.ToLower() == username || x.Email.ToLower() == email, ct)) continue;
+            db.TaiKhoans.Add(new TaiKhoan
+            {
+                TenDangNhap = username, HoTen = name, Email = email, VaiTro = role, QuyenQuanLy = permissions,
+                NgayTao = now, MatKhauHash = PasswordHelper.Hash(password)
+            });
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     public static async Task<int> RefreshFlightScheduleAsync(AppDbContext db, DateTimeOffset now, CancellationToken ct = default)
@@ -316,15 +338,15 @@ public static class DbSeeder
             var dv = bookings[i];
             if (dv.TrangThai == TrangThaiDatVe.DaXacNhan)
             {
-                payments.Add(new ThanhToan { DatVeId = dv.Id, SoTien = dv.TongTien, DonViTienTe = "VND", PhuongThuc = (i % 2 == 0 ? PhuongThucThanhToan.TheNganHang : PhuongThucThanhToan.ViDienTu), NhaCungCap = "VNPAY", TrangThai = TrangThaiThanhToan.ThanhCong, MaGiaoDich = $"TX{2026110000 + i}", NgayTao = dv.NgayDat, NgayHoanTat = dv.NgayDat.AddMinutes(2) });
+                payments.Add(new ThanhToan { DatVeId = dv.Id, SoTien = dv.TongTien, DonViTienTe = "VND", PhuongThuc = PhuongThucThanhToan.TheNganHang, NhaCungCap = "Sandbox Visa", TrangThai = TrangThaiThanhToan.ThanhCong, MaGiaoDich = $"TX{2026110000 + i}", NgayTao = dv.NgayDat, NgayHoanTat = dv.NgayDat.AddMinutes(2) });
             }
             else if (dv.TrangThai == TrangThaiDatVe.ChoThanhToan)
             {
-                payments.Add(new ThanhToan { DatVeId = dv.Id, SoTien = dv.TongTien, DonViTienTe = "VND", PhuongThuc = PhuongThucThanhToan.TheNganHang, NhaCungCap = "VNPAY", TrangThai = TrangThaiThanhToan.ChoXuLy, MaGiaoDich = $"TX{2026110000 + i}", NgayTao = dv.NgayDat });
+                payments.Add(new ThanhToan { DatVeId = dv.Id, SoTien = dv.TongTien, DonViTienTe = "VND", PhuongThuc = PhuongThucThanhToan.ChuyenKhoan, NhaCungCap = VietQr.Provider, TrangThai = TrangThaiThanhToan.ChoXuLy, MaGiaoDich = $"TX{2026110000 + i}", NgayTao = dv.NgayDat });
             }
             else if (dv.TrangThai == TrangThaiDatVe.DaHuy && i % 2 == 0)
             {
-                payments.Add(new ThanhToan { DatVeId = dv.Id, SoTien = dv.TongTien, DonViTienTe = "VND", PhuongThuc = PhuongThucThanhToan.TheNganHang, NhaCungCap = "VNPAY", TrangThai = TrangThaiThanhToan.ThanhCong, MaGiaoDich = $"TX{2026110000 + i}", NgayTao = dv.NgayDat, NgayHoanTat = dv.NgayDat.AddMinutes(2) });
+                payments.Add(new ThanhToan { DatVeId = dv.Id, SoTien = dv.TongTien, DonViTienTe = "VND", PhuongThuc = PhuongThucThanhToan.TheNganHang, NhaCungCap = "Sandbox Visa", TrangThai = TrangThaiThanhToan.ThanhCong, MaGiaoDich = $"TX{2026110000 + i}", NgayTao = dv.NgayDat, NgayHoanTat = dv.NgayDat.AddMinutes(2) });
             }
         }
         db.ThanhToans.AddRange(payments);

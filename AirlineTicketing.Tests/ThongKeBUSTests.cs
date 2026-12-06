@@ -21,7 +21,7 @@ public class ThongKeBUSTests
             SoTien = 3000000m,
             DonViTienTe = "VND",
             PhuongThuc = PhuongThucThanhToan.ChuyenKhoan,
-            NhaCungCap = "VNPAY",
+            NhaCungCap = "VietQR",
             TrangThai = TrangThaiThanhToan.ThanhCong,
             MaGiaoDich = "TX1",
             NgayTao = now,
@@ -50,7 +50,7 @@ public class ThongKeBUSTests
             SoTien = 1000000m,
             DonViTienTe = "VND",
             PhuongThuc = PhuongThucThanhToan.ChuyenKhoan,
-            NhaCungCap = "VNPAY",
+            NhaCungCap = "VietQR",
             TrangThai = TrangThaiThanhToan.ThatBai,
             MaGiaoDich = "TX3",
             NgayTao = now

@@ -2,6 +2,31 @@
 @{
     ViewData["Title"] = T("Lịch bay & tồn chỗ", "Flight schedules & availability");
     ViewData["ManagerNav"] = "schedules";
+    var showEditor = Context.Request.Query.ContainsKey("chon")
+        || Context.Request.Query.ContainsKey("tao-moi")
+        || Context.Request.Query.ContainsKey("dieu-chinh")
+        || Model.ShowCancelDialog
+        || Model.ShowPriceDialog;
+    var isoDate = FlightMapping.TryParseDate(Model.DateValue, out var parsedDateValue)
+        ? parsedDateValue.ToString("yyyy-MM-dd")
+        : string.Empty;
+    var editorIsoDate = FlightMapping.TryParseDate(Model.EditorDateValue, out var parsedEditorDate)
+        ? parsedEditorDate.ToString("yyyy-MM-dd")
+        : isoDate;
+    string PageHref(int targetPage)
+    {
+        var qs = new Dictionary<string, string?>
+        {
+            ["ngay"] = Model.DateValue,
+            ["tuyen"] = Model.RouteQuery,
+            ["trang-thai"] = Model.StatusQuery,
+            ["gio"] = Model.TimeQuery,
+            ["trang"] = targetPage > 1 ? targetPage.ToString() : null
+        };
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+            "/quan-ly/lich-bay",
+            qs.Where(p => !string.IsNullOrWhiteSpace(p.Value))!);
+    }
 }
 
 <div class="admin-page">
@@ -10,7 +35,7 @@
             <h1 class="admin-page-title">@T("Lịch bay & tồn chỗ", "Flight schedules & availability")</h1>
             <p class="admin-page-subtitle">@Model.Subtitle</p>
         </div>
-        <a class="av-btn av-btn--primary" href="/quan-ly/lich-bay?tao-moi=1&ngay=@Model.DateValue">
+        <a class="av-btn av-btn--primary" href="/quan-ly/lich-bay?tao-moi=1&ngay=@Model.DateValue#bang-dieu-chinh">
             @Html.Icon("plus", 17)
             <span>@Model.AddText</span>
         </a>
@@ -28,18 +53,17 @@
     }
 
     <section class="av-card admin-card">
-        <form class="av-card__body admin-card__body manager-filters" method="get" action="/quan-ly/lich-bay">
+        <form class="av-card__body admin-card__body manager-filters manager-filters--schedules" method="get" action="/quan-ly/lich-bay">
             <label class="av-field">
                 <span class="av-label">@Model.DateLabel</span>
-                <span class="av-control">
-                    <input type="text" value="@Model.DateValue" name="ngay" />
-                    @Html.Icon("calendar", 17)
+                <span class="av-control" data-date-picker>
+                    <input type="date" value="@isoDate" name="ngay" />
                 </span>
             </label>
 
             <label class="av-field">
                 <span class="av-label">@Model.RouteLabel</span>
-                <span class="av-control">
+                <span class="av-control av-control--choice">
                     <select name="tuyen">
                         @foreach (var option in Model.RouteOptions)
                         {
@@ -52,11 +76,24 @@
 
             <label class="av-field">
                 <span class="av-label">@Model.AirlineStatusLabel</span>
-                <span class="av-control">
+                <span class="av-control av-control--choice">
                     <select name="trang-thai">
                         @foreach (var option in Model.StatusOptions)
                         {
                             <option value="@option.Value" selected="@option.IsSelected">@ManagerSchedulesViewModel.StatusLabel(option.Label)</option>
+                        }
+                    </select>
+                    @Html.Icon("chevron-down", 17)
+                </span>
+            </label>
+
+            <label class="av-field">
+                <span class="av-label">@T("Khung giờ bay (UTC+7)", "Departure time (UTC+7)")</span>
+                <span class="av-control av-control--choice">
+                    <select name="gio">
+                        @foreach (var option in Model.TimeOptions)
+                        {
+                            <option value="@option.Value" selected="@option.IsSelected">@option.Label</option>
                         }
                     </select>
                     @Html.Icon("chevron-down", 17)
@@ -80,6 +117,7 @@
                 <table class="av-table manager-table--schedules">
                     <thead>
                         <tr>
+                            <th scope="col">@T("Điều chỉnh", "Edit")</th>
                             <th scope="col">@T("Chuyến / Tàu bay", "Flight / Aircraft")</th>
                             <th scope="col">@T("Tuyến", "Route")</th>
                             <th scope="col">@T("Giờ bay", "Flight time")</th>
@@ -91,16 +129,19 @@
                     <tbody>
                         @foreach (var row in Model.Rows)
                         {
-                            <tr class="@(row.IsSelected ? "is-selected" : null)">
+                            var editHref = !string.IsNullOrWhiteSpace(row.Href)
+                                ? $"{row.Href}&dieu-chinh=1#bang-dieu-chinh"
+                                : $"/quan-ly/lich-bay?ngay={Uri.EscapeDataString(Model.DateValue)}&chon={row.Id}&dieu-chinh=1#bang-dieu-chinh";
+                            <tr class="@(row.IsSelected && showEditor ? "is-selected" : null)">
+                                <td>
+                                    <a class="av-btn av-btn--sm @(row.IsSelected && showEditor ? "av-btn--primary" : "av-btn--outline")"
+                                       href="@editHref">
+                                        @Html.Icon("sliders", 14)
+                                        <span>@T("Điều chỉnh", "Adjust")</span>
+                                    </a>
+                                </td>
                                 <td class="manager-flight-name">
-                                    @if (!string.IsNullOrWhiteSpace(row.Href))
-                                    {
-                                        <a class="av-link" href="@row.Href">@row.Flight</a>
-                                    }
-                                    else
-                                    {
-                                        @row.Flight
-                                    }
+                                    <a class="av-link" href="@editHref">@row.Flight</a>
                                 </td>
                                 <td>@row.Route</td>
                                 <td>@row.Time</td>
@@ -115,16 +156,37 @@
 
             <div class="av-pagination">
                 <span>@Model.ResultText</span>
-                <span class="av-pagination__links">
-                    <a href="/quan-ly/lich-bay">@T("Trước", "Previous")</a>
-                    <span class="is-current">1</span>
-                    <a href="/quan-ly/lich-bay">@T("Sau", "Next")</a>
-                </span>
+                @if (Model.TotalPages > 1)
+                {
+                    <nav class="av-pagination__links" aria-label="@T("Phân trang lịch khai thác", "Schedule pagination")">
+                        @if (Model.Page > 1)
+                        {
+                            <a href="@PageHref(Model.Page - 1)">@T("Trước", "Previous")</a>
+                        }
+                        @for (var p = 1; p <= Model.TotalPages; p++)
+                        {
+                            if (p == Model.Page)
+                            {
+                                <span class="is-current" aria-current="page">@p</span>
+                            }
+                            else
+                            {
+                                <a href="@PageHref(p)">@p</a>
+                            }
+                        }
+                        @if (Model.Page < Model.TotalPages)
+                        {
+                            <a href="@PageHref(Model.Page + 1)">@T("Sau", "Next")</a>
+                        }
+                    </nav>
+                }
             </div>
         </div>
     </section>
 
-    <section class="admin-grid manager-grid--schedule">
+    @if (showEditor)
+    {
+    <section class="admin-grid manager-grid--schedule" id="bang-dieu-chinh" style="scroll-margin-top:80px">
         <article class="av-card admin-card">
             <form class="av-card__body admin-card__body manager-editor" method="post" action="/quan-ly/lich-bay">
                 @Html.AntiForgeryToken()
@@ -154,6 +216,10 @@
                                 @T("Hủy chuyến", "Cancel flight")
                             </a>
                         }
+                        <a class="av-btn av-btn--ghost av-btn--sm" href="/quan-ly/lich-bay?ngay=@Model.DateValue">
+                            @Html.Icon("x", 15)
+                            <span>@T("Đóng", "Close")</span>
+                        </a>
                     </div>
                 </div>
 
@@ -210,8 +276,8 @@
                 <div class="manager-editor__row manager-editor__row--three">
                     <label class="av-field">
                         <span class="av-label">@Model.EditorDateLabel</span>
-                        <span class="av-control">
-                            <input type="text" value="@Model.EditorDateValue" name="ngay-bay" />
+                        <span class="av-control" data-date-picker>
+                            <input type="date" value="@editorIsoDate" name="ngay-bay" />
                         </span>
                     </label>
                     <label class="av-field">
@@ -319,6 +385,7 @@
             </article>
         </aside>
     </section>
+    }
 </div>
 
 @if (Model.ShowCancelDialog)

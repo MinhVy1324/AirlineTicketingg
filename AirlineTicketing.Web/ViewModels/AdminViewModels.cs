@@ -1,4 +1,5 @@
 using AirlineTicketing.Web.Infrastructure;
+using AirlineTicketing.Domain;
 
 namespace AirlineTicketing.Web.ViewModels;
 
@@ -9,17 +10,39 @@ public sealed record AdminNavItem(string Key, string Label, string EnglishLabel,
     public string DisplayLabel => UiLanguage.T(Label, EnglishLabel);
 }
 
+public sealed record AdminNavGroup(string Label, string EnglishLabel, IReadOnlyList<AdminNavItem> Items)
+{
+    public string DisplayLabel => UiLanguage.T(Label, EnglishLabel);
+}
+
 public static class AdminNav
 {
-    public static readonly IReadOnlyList<AdminNavItem> Items = new[]
+    public static readonly IReadOnlyList<AdminNavGroup> Groups = new[]
     {
-        new AdminNavItem("overview", "Tổng quan hệ thống", "System overview", "chart", "/admin"),
-        new AdminNavItem("accounts", "Tài khoản", "Accounts", "users", "/admin/tai-khoan"),
-        new AdminNavItem("roles", "Vai trò & phân quyền", "Roles & permissions", "shield-check", "/admin/vai-tro"),
-        new AdminNavItem("catalog", "Danh mục hệ thống", "System catalog", "building", "/admin/danh-muc"),
-        new AdminNavItem("settings", "Cấu hình nghiệp vụ", "Business settings", "sliders", "/admin/cau-hinh"),
-        new AdminNavItem("audit", "Nhật ký hoạt động", "Activity log", "clock", "/admin/nhat-ky")
+        new AdminNavGroup("Tổng quan & Báo cáo", "Overview & Reports", new[]
+        {
+            new AdminNavItem("overview", "Tổng quan hệ thống", "System overview", "chart", "/admin"),
+            new AdminNavItem("reports", "Báo cáo kinh doanh", "Business reports", "trending-up", "/quan-ly/bao-cao")
+        }),
+        new AdminNavGroup("Khai thác & Ưu đãi", "Fleet & Promotions", new[]
+        {
+            new AdminNavItem("aircraft", "Quản lý tàu bay", "Aircraft management", "plane", "/quan-ly/tau-bay"),
+            new AdminNavItem("promotions", "Ưu đãi và khuyến mãi", "Promotions", "ticket-percent", "/quan-ly/khuyen-mai")
+        }),
+        new AdminNavGroup("Tài khoản & Phân quyền", "Accounts & Access", new[]
+        {
+            new AdminNavItem("accounts", "Tài khoản hệ thống", "System accounts", "users", "/admin/tai-khoan"),
+            new AdminNavItem("roles", "Vai trò & phân quyền", "Roles & permissions", "shield-check", "/admin/vai-tro")
+        }),
+        new AdminNavGroup("Hệ thống", "System", new[]
+        {
+            new AdminNavItem("catalog", "Danh mục hệ thống", "System catalog", "building", "/admin/danh-muc"),
+            new AdminNavItem("settings", "Cấu hình nghiệp vụ", "Business settings", "sliders", "/admin/cau-hinh"),
+            new AdminNavItem("audit", "Nhật ký hoạt động", "Activity log", "clock", "/admin/nhat-ky")
+        })
     };
+
+    public static readonly IReadOnlyList<AdminNavItem> Items = Groups.SelectMany(g => g.Items).ToArray();
 
     public static string LabelFor(string? key) =>
         (Items.FirstOrDefault(item => item.Key == key) ?? Items[0]).DisplayLabel;
@@ -50,6 +73,14 @@ public sealed class AdminOverviewViewModel
     public string StatusText { get; init; } = UiLanguage.T("Hệ thống hoạt động bình thường", "System operating normally");
     public string StatusMeta { get; init; } = UiLanguage.T("Cập nhật 10:00, 01/11/2026", "Updated at 10:00 on 01/11/2026");
     public string PeriodText { get; init; } = "01/10/2026 – 31/10/2026";
+
+    public string FilterMode { get; init; } = "thang";
+    public int SelectedMonth { get; init; } = 1;
+    public int SelectedQuarter { get; init; } = 1;
+    public int SelectedYear { get; init; } = 2026;
+    public IReadOnlyList<ManagerSelectOption> MonthOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<ManagerSelectOption> QuarterOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<ManagerSelectOption> YearOptions { get; init; } = Array.Empty<ManagerSelectOption>();
 
     public IReadOnlyList<AdminKpi> Kpis { get; init; } = Array.Empty<AdminKpi>();
 
@@ -93,7 +124,9 @@ public sealed record AdminAccountRow(
     string LastLogin,
     string ActionText,
     string ActionHref,
-    bool IsSelected = false);
+    bool IsSelected = false,
+    int Id = 0,
+    bool IsLocked = false);
 
 public sealed class AdminAccountDetailViewModel
 {
@@ -122,7 +155,7 @@ public sealed record AdminAccountFormViewModel
 {
     public int Id { get; init; }
     public bool IsEdit => Id > 0;
-    public string Title { get; init; } = UiLanguage.T("Tạo tài khoản nhân sự", "Create staff account");
+    public string Title { get; init; } = UiLanguage.T("Tạo tài khoản", "Create account");
     public string SubmitHref { get; init; } = "/admin/tai-khoan/tao";
     public string CancelHref { get; init; } = "/admin/tai-khoan";
     public string HoTen { get; init; } = string.Empty;
@@ -131,6 +164,7 @@ public sealed record AdminAccountFormViewModel
     public string SoDienThoai { get; init; } = string.Empty;
     public string MaNhanSu { get; init; } = string.Empty;
     public string VaiTro { get; init; } = "Manager";
+    public QuyenQuanLy QuyenQuanLy { get; init; } = QuyenQuanLy.VanHanh;
     public string TrangThai { get; init; } = "HoatDong";
     public string MatKhau { get; init; } = string.Empty;
     public string? Error { get; init; }
@@ -151,13 +185,17 @@ public sealed class AdminAccountsViewModel
     public AdminAccountFormViewModel Form { get; init; } = new();
     public string? Message { get; init; }
     public string MessageTone { get; init; } = "info";
+    public int Page { get; init; } = 1;
+    public int TotalPages { get; init; } = 1;
+    public int TotalCount { get; init; }
+    public int PageSize { get; init; } = 20;
 }
 
 // ------------------------------------------------- 10 · vai trò & phân quyền
 
 public sealed record AdminRoleCard(string Name, string AccountCount, string Description);
 
-public sealed record AdminPermissionRow(string Group, string Admin, string Manager, string Customer);
+public sealed record AdminPermissionRow(string Group, string Admin, string Manager, string Customer, string Staff = "—");
 
 public sealed class AdminRolesViewModel
 {
@@ -247,28 +285,18 @@ public sealed class AdminCatalogViewModel
     /// <summary>Id bản ghi đang sửa; 0 nghĩa là tạo mới.</summary>
     public int EditorId { get; init; }
     public string EditorTabKey { get; init; } = "airports";
+    public AircraftSeatEditorViewModel? AircraftSeatEditor { get; init; }
     public string? Message { get; set; }
     public string MessageTone { get; set; } = "info";
+    public int Page { get; set; } = 1;
+    public int TotalPages { get; set; } = 1;
+    public int TotalCount { get; set; }
+    public int PageSize { get; set; } = 20;
 }
 
 // ---------------------------------------------------------- 12 · cấu hình
 
 public sealed record AdminSettingField(string Label, string Value, string? Hint = null, string? Icon = null, string? Name = null, string? FormValue = null);
-
-public sealed class AdminPaymentViewModel
-{
-    public string Name { get; init; } = "VNPay";
-    public string StatusText { get; init; } = UiLanguage.T("Đã kết nối", "Connected");
-    public string StatusTone { get; init; } = "success";
-    public string EnvironmentLabel { get; init; } = UiLanguage.T("Môi trường", "Environment");
-    public string Environment { get; init; } = UiLanguage.T("Thử nghiệm (Sandbox)", "Sandbox");
-    public string MerchantLabel { get; init; } = UiLanguage.T("Mã đối tác", "Merchant code");
-    public string MerchantId { get; init; } = "AEROVIET_DEMO";
-    public string SecretLabel { get; init; } = UiLanguage.T("Khóa xác thực", "Authentication key");
-    public string SecretMasked { get; init; } = "••••••••••••••••";
-    public string Note { get; init; } = UiLanguage.T("Chỉ hiển thị trạng thái, không lộ khóa bí mật.", "Only the connection status is displayed.");
-    public string CheckText { get; init; } = UiLanguage.T("Kiểm tra kết nối", "Check connection");
-}
 
 public sealed class AdminSettingsViewModel
 {
@@ -290,8 +318,6 @@ public sealed class AdminSettingsViewModel
     public IReadOnlyList<AdminSettingField> PolicyFields { get; init; } = Array.Empty<AdminSettingField>();
     public IReadOnlyList<string> PolicyChecks { get; init; } = Array.Empty<string>();
 
-    public string PaymentTitle { get; init; } = UiLanguage.T("03  Tích hợp thanh toán", "03  Payment integration");
-    public AdminPaymentViewModel Payment { get; init; } = new();
 
     public string NotificationTitle { get; init; } = UiLanguage.T("04  Thông báo", "04  Notifications");
     public IReadOnlyList<AdminSettingField> NotificationFields { get; init; } = Array.Empty<AdminSettingField>();
@@ -336,6 +362,10 @@ public sealed class AdminAuditViewModel
 
     public IReadOnlyList<AdminAuditRow> Rows { get; init; } = Array.Empty<AdminAuditRow>();
     public string ResultText { get; init; } = "Hiển thị 1–6 trong 284 sự kiện hôm nay";
+    public int Page { get; init; } = 1;
+    public int TotalPages { get; init; } = 1;
+    public int TotalCount { get; init; }
+    public int PageSize { get; init; } = 20;
     public AdminAuditDetailViewModel Detail { get; init; } = new();
 
     public string IntegrityTitle { get; init; } = UiLanguage.T("Tính toàn vẹn nhật ký", "Log integrity");

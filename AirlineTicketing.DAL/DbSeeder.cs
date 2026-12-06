@@ -215,9 +215,9 @@ public static class DbSeeder
                 SoTien = 3000000m,
                 DonViTienTe = "VND",
                 PhuongThuc = PhuongThucThanhToan.ChuyenKhoan,
-                NhaCungCap = "VNPAY",
+                NhaCungCap = "VietQR",
                 TrangThai = TrangThaiThanhToan.ThanhCong,
-                MaGiaoDich = "VNPAY-TXN-20261030-001",
+                MaGiaoDich = "QR-TXN-20261030-001",
                 NgayTao = now.AddDays(-2),
                 NgayHoanTat = now.AddDays(-2).AddMinutes(5)
             };
@@ -311,9 +311,9 @@ public static class DbSeeder
                 SoTien = 1200000m,
                 DonViTienTe = "VND",
                 PhuongThuc = PhuongThucThanhToan.ChuyenKhoan,
-                NhaCungCap = "VNPAY",
+                NhaCungCap = "VietQR",
                 TrangThai = TrangThaiThanhToan.ChoXuLy,
-                MaGiaoDich = "VNPAY-PENDING-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+                MaGiaoDich = "QR-PENDING-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
                 NgayTao = now
             };
             await context.ThanhToans.AddAsync(payment3, cancellationToken);

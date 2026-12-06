@@ -19,5 +19,6 @@ public sealed class PoliciesController(CauHinhHeThongBUS policies, BookingPromot
         View(await policies.LayChinhSachAsync(ct));
 
     [HttpGet("/khuyen-mai")]
-    public IActionResult Promotions() => View(promotion);
+    public async Task<IActionResult> Promotions(CancellationToken ct) =>
+        View(await promotion.ActiveAsync(ct, User.KhachHangId()));
 }

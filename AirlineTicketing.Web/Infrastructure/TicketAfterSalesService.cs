@@ -20,7 +20,7 @@ public sealed class TicketAfterSalesService(AppDbContext db, TimeProvider clock)
             payment.MaGiaoDich?.StartsWith("DEMO", StringComparison.Ordinal) == true);
 
     public static IEnumerable<ThanhToan> Captures(DatVe booking) =>
-        booking.ThanhToans.Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong && !VnpayBookingService.IsRefundOnly(x));
+        booking.ThanhToans.Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong && !PaymentReconciliationService.IsRefundOnly(x));
 
     public static bool SupportsDemoChange(DatVe booking) =>
         booking.Ves.Count == 1 && !JourneyBookingBuilder.UsesJourney(booking)
@@ -91,7 +91,7 @@ public sealed class TicketAfterSalesService(AppDbContext db, TimeProvider clock)
             {
                 ThanhToanId = payment.Id, YeuCauDoiHoan = request, SoTien = part,
                 DonViTienTe = payment.DonViTienTe, NhaCungCap = payment.NhaCungCap,
-                MaGiaoDich = VnpayProtocol.NewReference(), LyDo = request.LyDo, NgayTao = now
+                MaGiaoDich = Guid.NewGuid().ToString("N"), LyDo = request.LyDo, NgayTao = now
             };
             refunds.Add(refund);
             db.HoanTiens.Add(refund);

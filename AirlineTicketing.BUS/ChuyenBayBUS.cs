@@ -92,7 +92,10 @@ public sealed class ChuyenBayBUS(
         return query.Select(item => Map(item, LaySuDung(usage, item.Id))).ToArray();
     }
 
-    public async Task<SoDoGheDTO> LaySoDoGheAsync(int chuyenBayId, CancellationToken cancellationToken = default)
+    public Task<SoDoGheDTO> LaySoDoGheAsync(int chuyenBayId, CancellationToken cancellationToken = default) =>
+        LaySoDoGheAsync(chuyenBayId, null, cancellationToken);
+
+    public async Task<SoDoGheDTO> LaySoDoGheAsync(int chuyenBayId, string? cabinCode, CancellationToken cancellationToken = default)
     {
         var entity = await chuyenBayDAL.GetByIdWithDetailsAsync(chuyenBayId, cancellationToken)
             ?? throw new InvalidOperationException("Không tìm thấy chuyến bay.");
@@ -101,6 +104,10 @@ public sealed class ChuyenBayBUS(
         var total = entity.MayBay.SoGhe;
         var seats = new List<GheDTO>(total);
         var rowCount = (int)Math.Ceiling(total / (double)SeatsPerRow);
+        var businessSeats = AircraftSeatLayout.ParseBusinessSeats(entity.MayBay.GheThuongGia, total);
+        var isBusinessCabin = string.Equals(cabinCode?.Trim(), "ThuongGia", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(cabinCode?.Trim(), "Thương gia", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(cabinCode?.Trim(), "Business", StringComparison.OrdinalIgnoreCase);
 
         for (var row = 1; row <= rowCount; row++)
         {
@@ -112,7 +119,7 @@ public sealed class ChuyenBayBUS(
                 }
 
                 var code = $"{row}{SeatLetters[column]}";
-                var loaiGhe = PhanLoaiGhe(row, rowCount);
+                var loaiGhe = PhanLoaiGhe(code, row, rowCount, businessSeats, entity.GiaCoBan, isBusinessCabin);
                 seats.Add(new GheDTO
                 {
                     SoGhe = code,
@@ -375,18 +382,46 @@ public sealed class ChuyenBayBUS(
     };
 
     /// <summary>
-    /// Phân loại ghế theo hàng: hai hàng đầu là ghế phổ thông đặc biệt, hàng thoát hiểm
-    /// ở giữa là ghế rộng chân, còn lại là ghế tiêu chuẩn. Cách phân loại áp dụng cho
-    /// mọi tàu bay nên sơ đồ luôn đủ số ghế theo sức chứa thực tế.
+    /// Phân loại ghế theo cấu hình tàu bay: ghế Thương gia (Business) có giá 200% hạng Phổ thông
+    /// (phụ thu +100% giá cơ bản khi đặt hạng Phổ thông, hoặc 0đ khi đã mua vé Thương gia);
+    /// hàng thoát hiểm ở giữa là ghế rộng chân; còn lại là ghế tiêu chuẩn.
+    /// </summary>
+    public static (string Ma, string Ten, decimal PhuThu) PhanLoaiGhe(
+        string seatCode,
+        int row,
+        int rowCount,
+        IReadOnlySet<string> businessSeats,
+        decimal baseFare,
+        bool isBusinessCabin = false)
+    {
+        if (businessSeats.Contains(seatCode))
+        {
+            var surcharge = isBusinessCabin
+                ? 0m
+                : decimal.Round(baseFare * (AircraftSeatLayout.BusinessFareMultiplier - 1m), 0, MidpointRounding.AwayFromZero);
+            return ("ThuongGia", "Ghế Thương gia (Business)", surcharge);
+        }
+
+        var exitRow = Math.Clamp(rowCount / 2, 6, Math.Max(6, rowCount));
+        if (row == exitRow)
+        {
+            return ("Rong", "Ghế rộng chân", ExtraLegroomSurcharge);
+        }
+
+        return ("TieuChuan", "Ghế tiêu chuẩn", 0m);
+    }
+
+    /// <summary>
+    /// Phân loại ghế mặc định theo hàng (tương thích ngược khi không có cấu hình tàu bay).
     /// </summary>
     public static (string Ma, string Ten, decimal PhuThu) PhanLoaiGhe(int row, int rowCount)
     {
-        if (row <= 2)
+        if (row <= AircraftSeatLayout.DefaultBusinessRows)
         {
-            return ("CaoCap", "Ghế phổ thông đặc biệt", PremiumSeatSurcharge);
+            return ("ThuongGia", "Ghế Thương gia (Business)", PremiumSeatSurcharge);
         }
 
-        var exitRow = Math.Clamp(rowCount / 2, 3, Math.Max(3, rowCount));
+        var exitRow = Math.Clamp(rowCount / 2, 6, Math.Max(6, rowCount));
         if (row == exitRow)
         {
             return ("Rong", "Ghế rộng chân", ExtraLegroomSurcharge);

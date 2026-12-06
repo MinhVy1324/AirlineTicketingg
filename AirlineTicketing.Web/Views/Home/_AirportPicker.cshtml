@@ -1,0 +1,27 @@
+@model AirportPickerModel
+@{
+    var inputId = "airport-" + Model.Field;
+    var listId = inputId + "-list";
+}
+<div class="av-field airport-picker" data-airport-picker>
+    <label class="av-label" id="@(inputId + "-label")" for="@inputId">@Model.Label</label>
+    <div class="av-control airport-picker__control" data-airport-control>
+        @Html.Icon("map-pin", 17)
+        <input id="@inputId" type="text" name="@Model.Field" value="@Model.Value" autocomplete="off"
+               placeholder="@T("Tên sân bay, thành phố hoặc mã", "Airport, city or code")" />
+        @Html.Icon("chevron-down", 17)
+    </div>
+    <div class="airport-picker__popup" hidden>
+        <div id="@listId" class="airport-picker__list" role="listbox" aria-labelledby="@(inputId + "-label")">
+            @foreach (var airport in Model.Airports)
+            {
+                <div id="@(inputId + "-" + airport.Code)" class="airport-picker__option" role="option"
+                     aria-selected="false" data-airport-value="@airport.Display">
+                    <span class="airport-picker__code">@airport.Code</span>
+                    <span><strong>@airport.City</strong><small>@airport.Name</small></span>
+                </div>
+            }
+        </div>
+        <p class="airport-picker__empty" role="status" hidden>@T("Không tìm thấy sân bay phù hợp.", "No matching airports.")</p>
+    </div>
+</div>

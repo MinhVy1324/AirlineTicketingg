@@ -1,0 +1,426 @@
+@model PromotionForm
+@inject BookingPromotion PromoPolicy
+@{
+    Layout = "_ManagerLayout";
+    ViewData["ManagerNav"] = "promotions";
+    ViewData["Title"] = T("Ưu đãi và khuyến mãi", "Promotions");
+    var isEditing = Model.IsEditing;
+    var isPercent = Model.LoaiGiam != "fixed";
+    var today = PromoPolicy.Today;
+    var promoQuery = Context.Request.Query["q"].ToString().Trim();
+    var filteredOffers = Model.Offers
+        .Where(o => $"{o.Ma} {o.Ten}".Contains(promoQuery, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+}
+
+<div class="admin-page report-page promo-admin-page">
+    <header class="admin-page-head">
+        <div class="admin-page-head__main">
+            <h1 class="admin-page-title">@ViewData["Title"]</h1>
+            <p class="av-page-subtitle">@T("Tạo, chỉnh sửa, khóa/mở khóa mã ưu đãi và theo dõi hiệu quả áp dụng trên đặt chỗ.", "Create, edit, lock or unlock promo codes and monitor redemption performance.")</p>
+        </div>
+        @if (User.CanManage(QuyenQuanLy.VanHanh))
+        {
+            <a class="av-btn av-btn--outline av-btn--sm" href="/quan-ly/bao-cao#stats-promotions">
+                @Html.Icon("chart", 15)
+                <span>@T("Xem trong báo cáo kinh doanh", "View in business reports")</span>
+            </a>
+        }
+    </header>
+
+    @if (TempData["OfferCreated"] is string createdCode)
+    {
+        <div class="av-alert av-alert--success" role="status">
+            <span class="av-alert__icon">@Html.Icon("check-circle", 18)</span>
+            <div class="av-alert__body"><span>@T($"Đã tạo mã ưu đãi {createdCode}.", $"Created promo code {createdCode}.")</span></div>
+        </div>
+    }
+    @if (TempData["OfferUpdated"] is string updatedCode)
+    {
+        <div class="av-alert av-alert--success" role="status">
+            <span class="av-alert__icon">@Html.Icon("check-circle", 18)</span>
+            <div class="av-alert__body"><span>@T($"Đã cập nhật mã ưu đãi {updatedCode}.", $"Updated promo code {updatedCode}.")</span></div>
+        </div>
+    }
+    @if (TempData["OfferStatus"] is string statusMsg)
+    {
+        <div class="av-alert av-alert--info" role="status">
+            <span class="av-alert__icon">@Html.Icon("info", 18)</span>
+            <div class="av-alert__body"><span>@statusMsg</span></div>
+        </div>
+    }
+
+    <section class="admin-kpis report-kpis" aria-label="@T("Tổng quan khuyến mãi", "Promotion summary")">
+        <article class="admin-kpi report-kpi report-kpi--primary">
+            <div class="admin-kpi__head">
+                <span class="admin-kpi__label">@T("Mã đang hiệu lực", "Active codes")</span>
+                <span class="report-kpi__icon report-kpi__icon--primary">@Html.Icon("ticket-percent", 18)</span>
+            </div>
+            <span class="admin-kpi__value report-kpi__value">@Model.ActiveOfferCount</span>
+            <span class="report-kpi__pill report-kpi__pill--info">@T($"{Model.Offers.Count} mã do quản lý tạo", $"{Model.Offers.Count} manager-created")</span>
+        </article>
+        <article class="admin-kpi report-kpi report-kpi--success">
+            <div class="admin-kpi__head">
+                <span class="admin-kpi__label">@T("Tổng lượt áp dụng", "Total redemptions")</span>
+                <span class="report-kpi__icon report-kpi__icon--success">@Html.Icon("ticket", 18)</span>
+            </div>
+            <span class="admin-kpi__value report-kpi__value">@Model.TotalUses.ToString("N0")</span>
+            <span class="report-kpi__pill report-kpi__pill--success">@T("Đơn đã thanh toán / xác nhận", "Paid / confirmed bookings")</span>
+        </article>
+        <article class="admin-kpi report-kpi report-kpi--warning">
+            <div class="admin-kpi__head">
+                <span class="admin-kpi__label">@T("Tổng tiền đã giảm", "Total discount granted")</span>
+                <span class="report-kpi__icon report-kpi__icon--warning">@Html.Icon("wallet", 18)</span>
+            </div>
+            <span class="admin-kpi__value report-kpi__value">@Money.Vnd(Model.TotalDiscount)</span>
+            <span class="report-kpi__pill report-kpi__pill--warning">@T("Chi phí ưu đãi toàn thời gian", "Cumulative discount cost")</span>
+        </article>
+        <article class="admin-kpi report-kpi report-kpi--info">
+            <div class="admin-kpi__head">
+                <span class="admin-kpi__label">@T("Doanh thu đơn có mã", "Order revenue with promo")</span>
+                <span class="report-kpi__icon report-kpi__icon--info">@Html.Icon("chart", 18)</span>
+            </div>
+            <span class="admin-kpi__value report-kpi__value">@Money.Vnd(Model.TotalRevenue)</span>
+            <span class="report-kpi__pill report-kpi__pill--info">@T("Tổng tiền khách thanh toán", "Total paid by customers")</span>
+        </article>
+    </section>
+
+    @if (TempData["OfferIssuedMsg"] is string issuedMsg)
+    {
+        <div class="av-alert av-alert--info" role="status">
+            <span class="av-alert__icon">@Html.Icon("check-circle", 20)</span>
+            <div class="av-alert__body">
+                <span>@issuedMsg</span>
+            </div>
+        </div>
+    }
+
+    <section class="av-card admin-card">
+        <div class="av-card__body admin-card__body">
+            <div class="report-card-head">
+                <div class="admin-card__head-main">
+                    <h2 class="av-card__title">
+                        @(isEditing
+                            ? T($"Chỉnh sửa mã ưu đãi · {Model.Ma}", $"Edit promo code · {Model.Ma}")
+                            : T("Thêm mã ưu đãi / khuyến mãi", "Create a promotion"))
+                    </h2>
+                    <p class="av-caption">
+                        @(isEditing
+                            ? T("Cập nhật tên, mức giảm %, hạn mức tối đa hoặc thời gian hiệu lực của mã.", "Update name, discount %, cap, or validity window.")
+                            : T("Thiết lập mã giảm theo % hóa đơn hoặc giảm cố định theo phí dịch vụ.", "Configure a percentage invoice discount or fixed service-fee cap."))
+                    </p>
+                </div>
+                @if (isEditing)
+                {
+                    <a class="av-btn av-btn--ghost av-btn--sm" asp-action="Index">@T("Hủy chỉnh sửa", "Cancel editing")</a>
+                }
+            </div>
+
+            <form class="promo-editor-form" method="post" asp-action="@(isEditing ? "Update" : "Create")" data-promotion-editor>
+                <div asp-validation-summary="All" role="alert"></div>
+
+                <div class="promo-form-grid">
+                    <label class="av-field">
+                        <span class="av-label">@T("Mã ưu đãi (tự đặt hoặc bấm ngẫu nhiên 6 chữ)", "Promo code (custom or random 6 letters)") <span class="req">*</span></span>
+                        <span class="av-control">
+                            @if (isEditing)
+                            {
+                                <input asp-for="Ma" maxlength="30" readonly />
+                            }
+                            else
+                            {
+                                <input asp-for="Ma" id="promo-code-input" maxlength="30" placeholder="VD: VIP10M hoặc bấm 6 chữ" required />
+                                <button type="button" class="av-btn av-btn--ghost av-btn--sm" style="margin-right:4px;white-space:nowrap"
+                                        onclick="(function(){var c='ABCDEFGHJKLMNPQRSTUVWXYZ',s='';for(var i=0;i<6;i++)s+=c[Math.floor(Math.random()*c.length)];document.getElementById('promo-code-input').value=s;})()">
+                                    @T("Ngẫu nhiên 6 chữ", "Random 6 letters")
+                                </button>
+                            }
+                        </span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Tên ưu đãi", "Offer name") <span class="req">*</span></span>
+                        <span class="av-control">
+                            <input asp-for="Ten" maxlength="120" placeholder="@T("VD: Ưu đãi mùa hè rực rỡ", "e.g. Summer special")" required />
+                        </span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Hình thức giảm giá", "Discount type")</span>
+                        <span class="av-control av-control--choice">
+                            <select asp-for="LoaiGiam" data-promo-type>
+                                <option value="percent">@T("Giảm theo % tổng hóa đơn", "Percentage of invoice total")</option>
+                                <option value="fixed">@T("Giảm cố định theo phí dịch vụ", "Fixed cap on service fee")</option>
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+
+                    <div class="av-field" data-promo-percent-wrap @(isPercent ? null : "hidden")>
+                        <label class="av-label" for="PhanTramGiam">@T("Mức giảm theo % hóa đơn (1–100%)", "Invoice discount % (1–100%)") <span class="req">*</span></label>
+                        <span class="av-control">
+                            <input asp-for="PhanTramGiam" type="number" min="1" max="100" step="1" disabled="@(!isPercent)" required="@isPercent" data-promo-percent-input />
+                        </span>
+                        <div class="promo-percent-chips">
+                            @foreach (var pct in new[] { 5, 10, 15, 20, 30, 50 })
+                            {
+                                <button type="button" class="report-preset-chip @(Model.PhanTramGiam == pct ? "is-active" : null)" data-promo-percent-chip="@pct">@pct%</button>
+                            }
+                        </div>
+                    </div>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Loại lượt dùng khuyến mãi", "Usage limit type")</span>
+                        <span class="av-control av-control--choice">
+                            <select asp-for="ChiDungMotLanMoiTaiKhoan">
+                                <option value="false">@T("Dùng nhiều lần (không giới hạn mỗi tài khoản)", "Reusable (unlimited per account)")</option>
+                                <option value="true">@T("Chỉ dùng 1 lần trên 1 tài khoản", "Single use per account (1 time / account)")</option>
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Mốc chi tiêu trong 1 năm (₫) — tùy chọn", "Annual spend milestone (₫) — optional")</span>
+                        <span class="av-control">
+                            <input asp-for="NguongChiTieuNam" type="number" min="0" step="100000" placeholder="@T("VD: 10000000 (để trống nếu không yêu cầu)", "e.g. 10000000 (blank if none)")" />
+                        </span>
+                        <span class="av-field__hint">@T("Khi 1 tài khoản đạt đủ chi tiêu trong năm mức này, hệ thống sẽ tự tạo mã thưởng ngẫu nhiên 6 chữ riêng cho tài khoản đó (hoặc dùng tên mã bạn đặt).", "When an account reaches this annual spend, the system auto-generates a personal 6-letter reward code (or uses your custom code).")</span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Giá trị đơn tối thiểu (₫)", "Minimum booking value (₫)") <span class="req">*</span></span>
+                        <span class="av-control"><input asp-for="DonToiThieu" type="number" min="0" required /></span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Mức giảm tối đa (₫)", "Maximum discount (₫)") <span class="req">*</span></span>
+                        <span class="av-control"><input asp-for="GiamToiDa" type="number" min="1" placeholder="VD: 300000" required /></span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Từ ngày (UTC+7)", "Start date (UTC+7)") <span class="req">*</span></span>
+                        <span class="av-control"><input asp-for="TuNgay" type="date" required /></span>
+                    </label>
+
+                    <label class="av-field">
+                        <span class="av-label">@T("Đến hết ngày (UTC+7)", "Through date (UTC+7)") <span class="req">*</span></span>
+                        <span class="av-control"><input asp-for="DenNgay" type="date" required /></span>
+                    </label>
+                </div>
+
+                <div class="promo-form-actions">
+                    <button class="av-btn av-btn--primary" type="submit">
+                        @(isEditing ? T("Lưu thay đổi", "Save changes") : T("Tạo khuyến mãi", "Create promotion"))
+                    </button>
+                    @if (isEditing)
+                    {
+                        <a class="av-btn av-btn--outline" asp-action="Index">@T("Tạo mã mới", "New promotion")</a>
+                    }
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="av-card admin-card">
+        <div class="av-card__body admin-card__body">
+            <div class="report-card-head">
+                <div class="admin-card__head-main">
+                    <h2 class="av-card__title">@T("Danh sách mã khuyến mãi", "Promotion catalog")</h2>
+                    <p class="av-caption">@T("Khóa mã để tạm ngừng hiển thị trên trang Ưu đãi và ngừng áp dụng khi khách đặt vé.", "Lock a code to hide it from the Offers page and disable checkout redemption.")</p>
+                </div>
+                <span class="report-count-badge">@filteredOffers.Count @T("mã ưu đãi", "codes")</span>
+            </div>
+
+            <form method="get" class="promo-filter-bar" role="search">
+                <label class="av-field promo-filter-bar__field">
+                    <span class="av-label">@T("Tìm theo mã hoặc tên ưu đãi", "Filter by code or offer name")</span>
+                    <span class="av-control">
+                        <input type="search" name="q" id="offer-query" value="@promoQuery" placeholder="@T("Nhập mã hoặc tên ưu đãi…", "Enter code or name…")" autocomplete="off" />
+                        @Html.Icon("search", 17)
+                    </span>
+                </label>
+                @await Html.PartialAsync("_QuickLookup", (
+                    T("Tìm nhanh & điền mã khuyến mãi", "Quick find & fill promotion"),
+                    "offer-query",
+                    Model.Offers.Select(o => (
+                        o.Ma,
+                        o.PhanTramGiam is > 0
+                            ? $"{o.Ma} · {o.Ten} · {T($"Giảm {o.PhanTramGiam}% (tối đa {Money.Vnd(o.GiamToiDa)})", $"Save {o.PhanTramGiam}% (up to {Money.Vnd(o.GiamToiDa)})")}"
+                            : $"{o.Ma} · {o.Ten} · {T("Giảm tối đa", "Max")} {Money.Vnd(o.GiamToiDa)}"))))
+                <button class="av-btn av-btn--primary" type="submit">@T("Tìm kiếm", "Search")</button>
+                @if (!string.IsNullOrEmpty(promoQuery))
+                {
+                    <a class="av-btn av-btn--ghost" asp-action="Index">@T("Xóa lọc", "Clear")</a>
+                }
+            </form>
+
+            @if (Model.Offers.Count == 0)
+            {
+                <p class="report-empty-state report-empty-state--inline">@T("Chưa có mã ưu đãi nào do quản lý tạo.", "No manager-created offers yet.")</p>
+            }
+            else if (filteredOffers.Count == 0)
+            {
+                <p class="report-empty-state report-empty-state--inline">@T("Không tìm thấy khuyến mãi phù hợp bộ lọc.", "No promotions match the filter.")</p>
+            }
+            else
+            {
+                <div class="admin-table" role="region" tabindex="0" aria-label="@T("Danh sách mã khuyến mãi", "Promotion catalog")">
+                    <table class="av-table report-table promo-catalog-table">
+                        <thead>
+                            <tr>
+                                <th>@T("Mã / Tên ưu đãi", "Code / Name")</th>
+                                <th>@T("Mức giảm", "Discount")</th>
+                                <th class="is-num">@T("Đơn tối thiểu", "Min. booking")</th>
+                                <th>@T("Hiệu lực", "Validity")</th>
+                                <th>@T("Trạng thái", "Status")</th>
+                                <th class="is-num">@T("Thao tác", "Actions")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var offer in filteredOffers)
+                            {
+                                var activeEdit = isEditing && string.Equals(Model.Ma, offer.Ma, StringComparison.OrdinalIgnoreCase);
+                                var (stText, stTone) = offer.DaKhoa
+                                    ? (T("Đã khóa", "Locked"), "danger")
+                                    : offer.DenNgay < today
+                                        ? (T("Đã hết hạn", "Expired"), "neutral")
+                                        : offer.TuNgay > today
+                                            ? (T("Sắp diễn ra", "Scheduled"), "info")
+                                            : (T("Đang áp dụng", "Active"), "success");
+                                <tr class="@(activeEdit ? "is-selected" : null) @(offer.DaKhoa ? "promo-row--locked" : null)">
+                                    <th scope="row">
+                                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                            <span class="report-flight-pill">@offer.Ma</span>
+                                            @if (offer.ChiDungMotLanMoiTaiKhoan)
+                                            {
+                                                <span class="av-badge av-badge--warning">@T("1 lần / tài khoản", "1 use / account")</span>
+                                            }
+                                            @if (offer.NguongChiTieuNam is > 0 && !offer.KhachHangId.HasValue)
+                                            {
+                                                <span class="av-badge av-badge--info">@T($"Chi tiêu năm ≥ {Money.Vnd(offer.NguongChiTieuNam.Value)}", $"Yearly spend ≥ {Money.Vnd(offer.NguongChiTieuNam.Value)}")</span>
+                                            }
+                                            @if (offer.KhachHangId.HasValue)
+                                            {
+                                                <span class="av-badge av-badge--success">@T($"Mã thưởng KH #{offer.KhachHangId}", $"Reward for #{offer.KhachHangId}")</span>
+                                            }
+                                        </div>
+                                        <div class="promo-row__name">@offer.Ten</div>
+                                    </th>
+                                    <td>
+                                        @if (offer.PhanTramGiam is > 0)
+                                        {
+                                            <strong>@T($"Giảm {offer.PhanTramGiam}% hóa đơn", $"{offer.PhanTramGiam}% off invoice")</strong>
+                                            <div class="av-caption">@T("Tối đa", "Up to") @Money.Vnd(offer.GiamToiDa)</div>
+                                        }
+                                        else
+                                        {
+                                            <strong>@T("Tối đa", "Up to") @Money.Vnd(offer.GiamToiDa)</strong>
+                                            <div class="av-caption">@T("Theo phí dịch vụ", "Service fee cap")</div>
+                                        }
+                                    </td>
+                                    <td class="is-num">@Money.Vnd(offer.DonToiThieu)</td>
+                                    <td class="report-date-cell">@offer.TuNgay.ToString("dd/MM/yyyy") – @offer.DenNgay.ToString("dd/MM/yyyy")</td>
+                                    <td><span class="av-badge av-badge--@stTone">@stText</span></td>
+                                    <td class="is-num">
+                                        <div class="promo-row-actions">
+                                            @if (offer.NguongChiTieuNam is > 0 && !offer.KhachHangId.HasValue && !offer.DaKhoa)
+                                            {
+                                                <form method="post" asp-action="IssueAnnualRewards" class="promo-inline-form">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="ma" value="@offer.Ma" />
+                                                    <input type="hidden" name="q" value="@promoQuery" />
+                                                    <button type="submit" class="av-btn av-btn--outline av-btn--sm" title="@T("Tạo mã ngẫu nhiên 6 chữ cho khách đã đạt mốc chi tiêu năm", "Generate 6-letter reward codes for eligible accounts")">
+                                                        @T("Cấp mã 6 chữ", "Issue 6-letter codes")
+                                                    </button>
+                                                </form>
+                                            }
+                                            <a class="av-btn av-btn--outline av-btn--sm" asp-action="Index" asp-route-sua="@offer.Ma" asp-route-q="@promoQuery">
+                                                @T("Chỉnh sửa", "Edit")
+                                            </a>
+                                            <form method="post" asp-action="ToggleLock" class="promo-inline-form">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="ma" value="@offer.Ma" />
+                                                <input type="hidden" name="q" value="@promoQuery" />
+                                                <button type="submit" class="av-btn av-btn--sm @(offer.DaKhoa ? "av-btn--primary" : "av-btn--outline promo-btn--lock")">
+                                                    @Html.Icon("lock", 14)
+                                                    <span>@(offer.DaKhoa ? T("Mở khóa", "Unlock") : T("Khóa", "Lock"))</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="av-card admin-card">
+        <div class="av-card__body admin-card__body">
+            <div class="report-card-head">
+                <div class="admin-card__head-main">
+                    <h2 class="av-card__title">@T("Báo cáo sử dụng mã khuyến mãi", "Promotion usage report")</h2>
+                    <p class="av-caption">@T("Trái: biểu đồ tổng tiền đã giảm · Phải: bảng chi tiết từng mã khuyến mãi", "Left: total discount chart · Right: per-code usage table")</p>
+                </div>
+            </div>
+            @if (Model.ReportRows.Count == 0)
+            {
+                <p class="report-empty-state report-empty-state--inline">@T("Chưa có dữ liệu báo cáo khuyến mãi.", "No promotion report data yet.")</p>
+            }
+            else
+            {
+                var maxPromoDiscount = Math.Max(1m, Model.ReportRows.Max(x => x.TotalDiscount));
+                <div class="sales-comparison">
+                    <div class="sales-chart-panel" role="img" aria-label="@T("Biểu đồ sử dụng khuyến mãi", "Promotion usage chart")">
+                        @for (var idx = 0; idx < Model.ReportRows.Count; idx++)
+                        {
+                            var r = Model.ReportRows[idx];
+                            var pct = Math.Round((double)(r.TotalDiscount * 100m / maxPromoDiscount), 1);
+                            <div class="sales-bar-row">
+                                <span class="sales-bar-label"><span class="sales-rank-tag">@(idx + 1)</span> @r.Code</span>
+                                <div class="sales-bar-track"><span class="sales-bar-fill sales-bar-fill--refund" style="width:@pct.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></span></div>
+                                <strong class="sales-bar-val">@Money.Vnd(r.TotalDiscount)</strong>
+                            </div>
+                        }
+                    </div>
+                    <div class="admin-table" role="region" tabindex="0" aria-label="@T("Bảng báo cáo sử dụng khuyến mãi", "Promotion usage table")">
+                        <table class="av-table report-table">
+                            <thead>
+                                <tr>
+                                    <th>@T("Mã / Tên", "Code / Name")</th>
+                                    <th>@T("Trạng thái", "Status")</th>
+                                    <th class="is-num">@T("Lượt dùng", "Uses")</th>
+                                    <th class="is-num">@T("Tổng giảm", "Total discount")</th>
+                                    <th class="is-num">@T("Doanh thu đơn", "Order revenue")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in Model.ReportRows)
+                                {
+                                    <tr>
+                                        <th scope="row"><strong>@r.Code</strong><div class="av-caption">@r.Name · @r.DiscountRule</div></th>
+                                        <td><span class="av-badge av-badge--@r.StatusTone">@r.StatusText</span></td>
+                                        <td class="is-num">@r.Uses.ToString("N0")</td>
+                                        <td class="is-num report-neg">@Money.Vnd(r.TotalDiscount)</td>
+                                        <td class="is-num report-net-cell">@Money.Vnd(r.TotalRevenue)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr class="manager-row--total">
+                                    <th scope="row" colspan="2">@T("Tổng cộng", "Total")</th>
+                                    <td class="is-num">@Model.TotalUses.ToString("N0")</td>
+                                    <td class="is-num">@Money.Vnd(Model.TotalDiscount)</td>
+                                    <td class="is-num report-net-cell">@Money.Vnd(Model.TotalRevenue)</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+</div>

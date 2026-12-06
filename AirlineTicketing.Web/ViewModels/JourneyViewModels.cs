@@ -26,6 +26,19 @@ public sealed class JourneyBookingForm
 public sealed record JourneyLegViewModel(string Label, FlightOffer Flight, IReadOnlyList<SeatRow> SeatRows);
 public sealed record JourneyTicketViewModel(string Passenger, string Type, string FlightNumber, string Route,
     string Schedule, string Cabin, string Seat, string Baggage, string TicketNumber, decimal Total);
+public sealed record AccountAutofillProfile(
+    string ContactName,
+    string LastName,
+    string FirstName,
+    string LegacyLastName,
+    string LegacyFirstName,
+    string Email,
+    string Phone,
+    string DateOfBirth,
+    string Gender,
+    string Nationality,
+    string IdentityNumber);
+
 public sealed class JourneyBookingViewModel
 {
     public JourneySelection Selection { get; init; } = null!;
@@ -36,4 +49,5 @@ public sealed class JourneyBookingViewModel
     public PriceSummary Price { get; init; } = new();
     public string Pnr { get; init; } = "";
     public DateTimeOffset? HoldUntil { get; init; }
+    public AccountAutofillProfile? AccountAutofill { get; set; }
 }

@@ -2,7 +2,6 @@ using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
 using AirlineTicketing.Web.Infrastructure;
 using AirlineTicketing.Web.Infrastructure.Email;
-using AirlineTicketing.Web.Infrastructure.Payments;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -33,13 +32,12 @@ internal sealed class PostgresTestHost : IAsyncDisposable
     public TestData Data { get; }
     public string OutboxPath => Path.Combine(_temporaryRoot, "outbox");
 
-    public static async Task<PostgresTestHost> CreateAsync(bool useCookieAuth = false,
-        VnpayOptions? vnpay = null, HttpMessageHandler? vnpayHandler = null)
+    public static async Task<PostgresTestHost> CreateAsync(bool useCookieAuth = false)
     {
         var connection = PostgresTestConnection.Require();
         var data = await TestDataSeeder.SeedAsync(connection);
         var root = Path.Combine(Path.GetTempPath(), "airline-ticketing-tests", Guid.NewGuid().ToString("N"));
-        var factory = new TestApplicationFactory(connection, root, useCookieAuth, vnpay, vnpayHandler);
+        var factory = new TestApplicationFactory(connection, root, useCookieAuth);
         return new PostgresTestHost(factory, root, data);
     }
 
@@ -90,8 +88,7 @@ internal sealed class PostgresTestHost : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    private sealed class TestApplicationFactory(string connection, string temporaryRoot, bool useCookieAuth,
-        VnpayOptions? vnpay, HttpMessageHandler? vnpayHandler)
+    private sealed class TestApplicationFactory(string connection, string temporaryRoot, bool useCookieAuth)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -123,19 +120,6 @@ internal sealed class PostgresTestHost : IAsyncDisposable
 
             builder.ConfigureTestServices(services =>
             {
-                if (vnpay is not null)
-                {
-                    services.Configure<VnpayOptions>(options =>
-                    {
-                        options.Enabled = vnpay.Enabled;
-                        options.MerchantCode = vnpay.MerchantCode;
-                        options.HashSecret = vnpay.HashSecret;
-                        options.PublicBaseUrl = vnpay.PublicBaseUrl;
-                    });
-                }
-                // Always intercept the vendor API in tests, even if test setup misses a fake response.
-                services.AddHttpClient<VnpayClient>().ConfigurePrimaryHttpMessageHandler(
-                    () => vnpayHandler ?? new RejectExternalVnpayRequests());
                 var demoWorker = services.FirstOrDefault(service => service.ServiceType == typeof(IHostedService)
                     && service.ImplementationType == typeof(DemoFlightScheduleWorker));
                 if (demoWorker is not null) services.Remove(demoWorker);
@@ -155,11 +139,6 @@ internal sealed class PostgresTestHost : IAsyncDisposable
         }
     }
 
-    private sealed class RejectExternalVnpayRequests : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            throw new InvalidOperationException("VNPAY API calls must be intercepted in integration tests.");
-    }
 }
 
 internal sealed record TestData(

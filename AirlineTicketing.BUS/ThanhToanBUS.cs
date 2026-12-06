@@ -72,7 +72,7 @@ public sealed class ThanhToanBUS(AppDbContext dbContext) : IThanhToanBUS
 
         var provider = nhaCungCap?.Trim().ToUpperInvariant() switch
         {
-            "VNPAY" => "VNPAY",
+            "VIETQR" => "VietQR",
             "MOMO" => "MoMo",
             "ZALOPAY" => "ZaloPay",
             _ => "NoiBo"

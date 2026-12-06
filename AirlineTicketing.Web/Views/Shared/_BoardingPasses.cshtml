@@ -1,0 +1,79 @@
+@model IReadOnlyList<BoardingPassItem>
+@{
+    var airline = ViewData["BoardingAirline"] as string ?? "AeroViet";
+}
+<div class="bpass-list">
+    @foreach (var pass in Model)
+    {
+        <article class="bpass @(pass.IsBusiness ? "bpass--business" : null)">
+            <div class="bpass__main">
+                <header class="bpass__head">
+                    <span class="bpass__brand">@Html.Icon("plane", 16) @airline</span>
+                    <span class="bpass__head-meta">
+                        <span class="bpass__flight">@pass.FlightNumber</span>
+                        <span class="bpass__status bpass__status--@pass.StatusTone">@pass.StatusText</span>
+                    </span>
+                </header>
+
+                <div class="bpass__route">
+                    <div class="bpass__point">
+                        <span class="bpass__code">@pass.FromCode</span>
+                        <span class="bpass__city">@pass.FromCity</span>
+                        <span class="bpass__time">@pass.DepartTime</span>
+                    </div>
+                    <div class="bpass__path" aria-hidden="true">
+                        <span class="bpass__duration">@pass.DurationText</span>
+                        <span class="bpass__line">@Html.Icon("plane", 16)</span>
+                        <span class="bpass__date">@pass.DateText</span>
+                    </div>
+                    <div class="bpass__point bpass__point--end">
+                        <span class="bpass__code">@pass.ToCode</span>
+                        <span class="bpass__city">@pass.ToCity</span>
+                        <span class="bpass__time">@pass.ArriveTime</span>
+                    </div>
+                </div>
+
+                <dl class="bpass__grid">
+                    <div class="bpass__field bpass__field--wide">
+                        <dt>@T("Hành khách", "Passenger")</dt>
+                        <dd>@pass.PassengerName <small>· @pass.PassengerType</small></dd>
+                    </div>
+                    <div class="bpass__field">
+                        <dt>@T("Hạng ghế", "Cabin")</dt>
+                        <dd>@pass.Cabin</dd>
+                    </div>
+                    <div class="bpass__field">
+                        <dt>@T("Ngày bay", "Date")</dt>
+                        <dd>@pass.DateText</dd>
+                    </div>
+                    <div class="bpass__field bpass__field--wide">
+                        <dt>@T("Hành lý", "Baggage")</dt>
+                        <dd>@pass.Baggage</dd>
+                    </div>
+                    <div class="bpass__field bpass__field--wide">
+                        <dt>@T("Số vé", "Ticket number")</dt>
+                        <dd class="bpass__mono">@pass.TicketNumber</dd>
+                    </div>
+                </dl>
+            </div>
+
+            <aside class="bpass__stub">
+                <div class="bpass__stub-item">
+                    <span class="bpass__stub-label">@T("Ghế", "Seat")</span>
+                    <span class="bpass__seat">@pass.Seat</span>
+                </div>
+                <div class="bpass__stub-row">
+                    <div class="bpass__stub-item">
+                        <span class="bpass__stub-label">PNR</span>
+                        <span class="bpass__stub-value">@pass.Pnr</span>
+                    </div>
+                    <div class="bpass__stub-item">
+                        <span class="bpass__stub-label">@T("Chuyến", "Flight")</span>
+                        <span class="bpass__stub-value">@pass.FlightNumber</span>
+                    </div>
+                </div>
+                <div class="bpass__barcode" aria-hidden="true"></div>
+            </aside>
+        </article>
+    }
+</div>

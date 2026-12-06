@@ -12,13 +12,14 @@
                 @if (Model.Error is { } error) { <p class="auth__error" role="alert">@error</p> }
                 <label class="av-field">
                     <span class="av-label">@T("Tên đăng nhập", "Username")</span>
-                    <span class="av-control"><input asp-for="Username" autocomplete="username" minlength="3" maxlength="50" required /></span>
+                    <span class="av-control"><input asp-for="Username" autocomplete="username" maxlength="@RegisterViewModel.MaxUsernameLength" required /></span>
+                    <span class="av-caption">@T("Có thể dùng tiếng Việt có dấu và dấu cách. Tránh dùng @.", "Accents and spaces are allowed. Leave out @.")</span>
                 </label>
                 <label class="av-field">
                     <span class="av-label">@T("Mật khẩu AeroViet", "AeroViet password")</span>
-                    <span class="av-control"><input type="password" name="Password" autocomplete="new-password" minlength="12" maxlength="128" required /></span>
+                    <span class="av-control"><input type="password" name="Password" autocomplete="new-password" minlength="@RegisterViewModel.MinPasswordLength" maxlength="@RegisterViewModel.MaxPasswordLength" required /></span>
                 </label>
-                <p class="av-caption">@T("Dùng mật khẩu từ 12 đến 128 ký tự.", "Use a password between 12 and 128 characters.")</p>
+                <p class="av-caption">@T($"Mật khẩu tối thiểu {RegisterViewModel.MinPasswordLength} ký tự.", $"Use at least {RegisterViewModel.MinPasswordLength} characters.")</p>
                 <button type="submit" class="av-btn av-btn--primary">@T("Tạo tài khoản", "Create account")</button>
             </form>
             <a class="av-link" href="/dang-nhap">@T("Quay lại đăng nhập", "Back to sign in")</a>

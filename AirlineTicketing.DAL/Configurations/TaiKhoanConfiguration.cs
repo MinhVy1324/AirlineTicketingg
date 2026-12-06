@@ -24,7 +24,7 @@ public sealed class TaiKhoanConfiguration : IEntityTypeConfiguration<TaiKhoan>
         builder.Property(x => x.GhiChu).HasMaxLength(300);
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint("CK_TaiKhoan_VaiTro", "\"VaiTro\" IN ('Admin', 'Manager', 'KhachHang')");
+            t.HasCheckConstraint("CK_TaiKhoan_VaiTro", "\"VaiTro\" IN ('Admin', 'Manager', 'KhachHang', 'Staff')");
             t.HasCheckConstraint("CK_TaiKhoan_TrangThai", "\"TrangThai\" IN ('HoatDong', 'BiKhoa')");
         });
 

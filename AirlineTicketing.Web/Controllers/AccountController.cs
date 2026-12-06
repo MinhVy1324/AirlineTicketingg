@@ -11,13 +11,12 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Security.Claims;
-using System.Text.RegularExpressions;
 using static AirlineTicketing.Web.Infrastructure.UiLanguage;
 
 namespace AirlineTicketing.Web.Controllers;
 
 [AllowAnonymous]
-public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDeliveryQueue emailQueue,
+public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDeliveryQueue emailQueue, PasswordRecovery recovery,
     ILogger<AccountController> logger) : Controller
 {
     private const string ResetPurpose = "reset";
@@ -34,11 +33,14 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
     {
         if (User.Identity?.IsAuthenticated == true) return RedirectToAction(nameof(Login));
         form.Username = form.Username?.Trim() ?? "";
-        if (!Regex.IsMatch(form.Username, @"\A[A-Za-z0-9][A-Za-z0-9._-]{2,49}\z"))
-            form.Error = T("Tên đăng nhập cần 3–50 ký tự gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.",
-                "Use 3–50 letters, digits, periods, underscores or hyphens, starting with a letter or digit.");
-        else if (!ValidPassword(form.Password))
-            form.Error = T("Mật khẩu cần từ 12 đến 128 ký tự.", "Use a password between 12 and 128 characters.");
+        if (form.Username.Length is 0 or > RegisterViewModel.MaxUsernameLength
+            || form.Username.Contains('@') || form.Username.Any(char.IsControl))
+            form.Error = T($"Nhập tên đăng nhập dài 1–{RegisterViewModel.MaxUsernameLength} ký tự, không dùng @ hoặc ký tự điều khiển.",
+                $"Enter a username of 1–{RegisterViewModel.MaxUsernameLength} characters without @ or control characters.");
+        else if (form.Password is not { Length: >= RegisterViewModel.MinPasswordLength and <= RegisterViewModel.MaxPasswordLength }
+                 || string.IsNullOrWhiteSpace(form.Password))
+            form.Error = T($"Mật khẩu cần từ {RegisterViewModel.MinPasswordLength} đến {RegisterViewModel.MaxPasswordLength} ký tự.",
+                $"Use a password between {RegisterViewModel.MinPasswordLength} and {RegisterViewModel.MaxPasswordLength} characters.");
         else if (!await accounts.TaoKhachHangAsync(form.Username, form.Password!, ct))
             form.Error = T("Tên đăng nhập đã được sử dụng.", "That username is already taken.");
         else
@@ -51,12 +53,30 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
     }
 
     [HttpGet("/quen-mat-khau")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult ForgotPassword() => View("RequestLink", new AccountFormViewModel());
 
     [HttpPost("/quen-mat-khau")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ValidateAntiForgeryToken]
     [EnableRateLimiting(AppRateLimits.AccountLinks)]
-    public Task<IActionResult> ForgotPassword(AccountFormViewModel form, CancellationToken ct) => RequestLinkAsync(form, ct);
+    public Task<IActionResult> ForgotPassword([Bind("Email,Username")] AccountFormViewModel form, CancellationToken ct) =>
+        RequestLinkAsync(form, ct);
+
+    [HttpPost("/quen-mat-khau/xac-nhan")]
+    [ValidateAntiForgeryToken]
+    [EnableRateLimiting(AppRateLimits.AccountLinks)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> ConfirmRecovery([Bind("Token,Code")] AccountFormViewModel form, CancellationToken ct)
+    {
+        var password = await recovery.ConfirmAsync(form.Token, form.Code?.Trim(), ct);
+        if (password is null)
+            return View("RequestLink", new AccountFormViewModel { Sent = true, Token = form.Token ?? "",
+                Error = T("Mã không đúng, đã dùng hoặc hết hạn.", "The code is incorrect, already used or expired.") });
+        HttpContext.Session.Clear();
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return View("RequestLink", new AccountFormViewModel { IssuedPassword = password });
+    }
 
     [HttpGet("/dang-ky/xac-nhan")]
     public IActionResult OldRegistrationLink() => RedirectToAction(nameof(Register));
@@ -79,6 +99,18 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
         {
             form.Error = T("Vui lòng nhập địa chỉ email hợp lệ.", "Enter a valid email address.");
             return View("RequestLink", form);
+        }
+
+        if (form.Email.EndsWith("@gmail.com", StringComparison.Ordinal))
+        {
+            var username = form.Username?.Trim().ToLowerInvariant();
+            if (username?.Length > RegisterViewModel.MaxUsernameLength)
+            {
+                form.Error = T("Tên đăng nhập quá dài.", "The username is too long.");
+                return View("RequestLink", form);
+            }
+            var token = await recovery.RequestAsync(form.Email, username, ct);
+            return View("RequestLink", new AccountFormViewModel { Sent = true, Token = token });
         }
 
         var account = await accounts.TimTheoEmailAsync(form.Email, ct);
@@ -133,6 +165,7 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
 
         if (!await accounts.DatLaiMatKhauAsync(account!, form.Password!, ct))
             return InvalidPasswordLink(form);
+        HttpContext.Session.Clear();
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         TempData["AccountMessage"] = T("Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.", "Your password was reset. Sign in using your new password.");
         return RedirectToAction(nameof(Login));
@@ -157,7 +190,7 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
     {
         if (User.Identity?.IsAuthenticated == true && !tuChoi)
         {
-            return LocalRedirect(AppRoles.HomePathFor(User.FindFirstValue(ClaimTypes.Role)));
+            return LocalRedirect(AppRoles.HomePathFor(User));
         }
 
         return View(new LoginViewModel
@@ -209,6 +242,9 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
             claims.Add(new Claim("khach_hang_id", khachHangId.ToString()));
         }
 
+        if (account.VaiTro == VaiTro.Manager)
+            claims.Add(new Claim(AppRoles.ManagerPermissionsClaim, account.QuyenQuanLy.ToString()));
+
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         var authProps = new AuthenticationProperties
         {
@@ -217,9 +253,12 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
             AllowRefresh = true
         };
 
-        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), authProps);
+        var principal = new ClaimsPrincipal(identity);
+        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal, authProps);
 
-        var role = account.VaiTro.ToString();
+        if ((model.ReturnUrl == "/quan-ly" && !principal.CanManage(QuyenQuanLy.VanHanh))
+            || (model.ReturnUrl == "/admin" && !principal.IsInRole(AppRoles.Admin)))
+            model.ReturnUrl = null;
         if (account.NeedsProfile())
             return RedirectToAction(nameof(ProfileController.Index), "Profile",
                 new { returnUrl = Url.IsLocalUrl(model.ReturnUrl) ? model.ReturnUrl : null });
@@ -229,7 +268,7 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
             return LocalRedirect(model.ReturnUrl);
         }
 
-        return LocalRedirect(AppRoles.HomePathFor(role));
+        return LocalRedirect(AppRoles.HomePathFor(principal));
     }
 
     [HttpGet("/dang-xuat")]
@@ -247,6 +286,7 @@ public class AccountController(TaiKhoanBUS accounts, AccountLinks links, EmailDe
                 "Đăng xuất", User.Identity.Name ?? "", KetQuaNhatKy.ThanhCong, RemoteIp, null, ct);
         }
 
+        HttpContext.Session.Clear();
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return RedirectToAction(nameof(Login));
     }

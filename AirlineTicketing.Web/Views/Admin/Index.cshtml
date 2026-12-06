@@ -24,6 +24,113 @@
         </span>
     </div>
 
+    <section class="av-card report-filter-card" aria-label="@T("Bộ lọc thống kê tổng quan", "Overview statistics filter")">
+        <form class="report-filter-form" method="get" action="/admin" data-report-filter-form>
+            <input type="hidden" name="cheDo" value="@Model.FilterMode" data-report-mode-input />
+
+            <div class="report-filter-top" style="padding-bottom:0;border-bottom:0;">
+                <div class="report-mode-tabs" role="tablist" aria-label="@T("Chế độ thống kê", "Statistics mode")">
+                    <button type="button" role="tab"
+                            class="report-mode-tab @(Model.FilterMode == "thang" ? "is-active" : null)"
+                            aria-selected="@(Model.FilterMode == "thang" ? "true" : "false")"
+                            data-mode-tab="thang">
+                        @Html.Icon("calendar", 15)
+                        <span>@T("Theo tháng", "Monthly")</span>
+                    </button>
+                    <button type="button" role="tab"
+                            class="report-mode-tab @(Model.FilterMode == "quy" ? "is-active" : null)"
+                            aria-selected="@(Model.FilterMode == "quy" ? "true" : "false")"
+                            data-mode-tab="quy">
+                        @Html.Icon("layout-dashboard", 15)
+                        <span>@T("Theo quý", "Quarterly")</span>
+                    </button>
+                    <button type="button" role="tab"
+                            class="report-mode-tab @(Model.FilterMode == "nam" ? "is-active" : null)"
+                            aria-selected="@(Model.FilterMode == "nam" ? "true" : "false")"
+                            data-mode-tab="nam">
+                        @Html.Icon("trending-up", 15)
+                        <span>@T("Theo năm", "Yearly")</span>
+                    </button>
+                </div>
+
+                <div class="report-admin-filter-controls">
+                    <div class="report-mode-panel report-mode-panel--pair" data-mode-panel="thang" @(Model.FilterMode != "thang" ? "hidden" : null)>
+                        <label class="av-field">
+                            <span class="av-control av-control--choice">
+                                <select name="thang" aria-label="@T("Tháng", "Month")" disabled="@(Model.FilterMode != "thang")">
+                                    @foreach (var option in Model.MonthOptions)
+                                    {
+                                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 17)
+                            </span>
+                        </label>
+                        <label class="av-field">
+                            <span class="av-control av-control--choice">
+                                <select name="nam" aria-label="@T("Năm", "Year")" disabled="@(Model.FilterMode != "thang")">
+                                    @foreach (var option in Model.YearOptions)
+                                    {
+                                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 17)
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="report-mode-panel report-mode-panel--pair" data-mode-panel="quy" @(Model.FilterMode != "quy" ? "hidden" : null)>
+                        <label class="av-field">
+                            <span class="av-control av-control--choice">
+                                <select name="quy" aria-label="@T("Quý", "Quarter")" disabled="@(Model.FilterMode != "quy")">
+                                    @foreach (var option in Model.QuarterOptions)
+                                    {
+                                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 17)
+                            </span>
+                        </label>
+                        <label class="av-field">
+                            <span class="av-control av-control--choice">
+                                <select name="nam" aria-label="@T("Năm", "Year")" disabled="@(Model.FilterMode != "quy")">
+                                    @foreach (var option in Model.YearOptions)
+                                    {
+                                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 17)
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="report-mode-panel report-mode-panel--single" data-mode-panel="nam" @(Model.FilterMode != "nam" ? "hidden" : null)>
+                        <label class="av-field">
+                            <span class="av-control av-control--choice">
+                                <select name="nam" aria-label="@T("Năm", "Year")" disabled="@(Model.FilterMode != "nam")">
+                                    @foreach (var option in Model.YearOptions)
+                                    {
+                                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 17)
+                            </span>
+                        </label>
+                    </div>
+
+                    <button type="submit" class="av-btn av-btn--primary">
+                        @Html.Icon("chart", 16)
+                        <span>@T("Xem thống kê", "Apply")</span>
+                    </button>
+                    <a class="av-btn av-btn--outline" href="@Model.RevenueLinkHref">
+                        @Html.Icon("trending-up", 16)
+                        <span>@T("Báo cáo chi tiết", "Full report")</span>
+                    </a>
+                </div>
+            </div>
+        </form>
+    </section>
+
     <section class="admin-kpis" aria-label="@T("Chỉ số hệ thống", "System metrics")">
         @foreach (var kpi in Model.Kpis)
         {
@@ -155,12 +262,16 @@
                     }
                     @if (action is not null)
                     {
-                        <a class="av-btn av-btn--outline admin-attention__action" href="@action.Href">
-                            @action.LinkText
-                        </a>
-                    }
+                    <a class="av-btn av-btn--outline admin-attention__action" href="@action.Href">
+                        @action.LinkText
+                    </a>
+                }
                 </div>
             </div>
         </article>
     </section>
 </div>
+
+@section Scripts {
+    <script src="~/js/reports.js" asp-append-version="true"></script>
+}

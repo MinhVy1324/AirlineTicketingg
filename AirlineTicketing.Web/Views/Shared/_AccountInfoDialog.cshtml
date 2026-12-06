@@ -1,0 +1,23 @@
+@model (string Name, IReadOnlyList<AdminDetailField> Fields, string CloseUrl)
+<div class="av-modal admin-modal" role="dialog" aria-modal="true" aria-labelledby="account-info-title">
+    <a class="av-modal__backdrop" href="@Model.CloseUrl" aria-label="@T("Đóng", "Close")"></a>
+    <section class="av-modal__panel">
+        <div class="av-modal__head">
+            <div class="admin-modal__head-main">
+                <h2 class="av-modal__title" id="account-info-title">@T("Thông tin tài khoản", "Account details")</h2>
+                <strong>@Model.Name</strong>
+            </div>
+            <a class="admin-modal__close" href="@Model.CloseUrl" aria-label="@T("Đóng", "Close")">@Html.Icon("x", 24)</a>
+        </div>
+        <dl class="admin-detail-rows">
+            @foreach (var field in Model.Fields)
+            {
+                <div class="admin-detail-rows__row">
+                    <dt class="admin-detail-rows__label">@field.Label</dt>
+                    <dd class="admin-detail-rows__value">@field.Value</dd>
+                </div>
+            }
+        </dl>
+        <div class="av-modal__foot"><a class="av-btn av-btn--outline" href="@Model.CloseUrl">@T("Đóng", "Close")</a></div>
+    </section>
+</div>

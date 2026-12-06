@@ -139,11 +139,11 @@
                                         <label class="form-label fw-semibold">Cổng thanh toán / Phương thức</label>
 
                                         <div class="form-check p-3 border rounded mb-2 bg-light">
-                                            <input class="form-check-input" type="radio" name="phuongThuc" id="pmVnpay" value="@PhuongThucThanhToan.ChuyenKhoan" checked />
-                                            <input type="hidden" name="nhaCungCap" value="VNPAY" id="gatewayInput" />
-                                            <label class="form-check-label fw-bold d-block" for="pmVnpay">
-                                                🏦 VNPAY (QR Pay / Internet Banking)
-                                                <small class="d-block text-muted fw-normal">Quét mã VNPAY-QR hoặc thẻ ATM nội địa</small>
+                                            <input class="form-check-input" type="radio" name="phuongThuc" id="pmVietQr" value="@PhuongThucThanhToan.ChuyenKhoan" onclick="document.getElementById('gatewayInput').value='VietQR';" checked />
+                                            <input type="hidden" name="nhaCungCap" value="VietQR" id="gatewayInput" />
+                                            <label class="form-check-label fw-bold d-block" for="pmVietQr">
+                                                🏦 VietQR
+                                                <small class="d-block text-muted fw-normal">Quét mã để chuyển khoản</small>
                                             </label>
                                         </div>
 

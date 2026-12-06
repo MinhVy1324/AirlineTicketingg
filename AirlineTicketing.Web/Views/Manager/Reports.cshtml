@@ -1,217 +1,1219 @@
+@using System.Globalization
 @model ManagerReportsViewModel
 @{
     ViewData["Title"] = T("Báo cáo kinh doanh", "Business reports");
     ViewData["ManagerNav"] = "reports";
+
+    var nowVn = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
+    var currentQuarter = ((nowVn.Month - 1) / 3) + 1;
+    var vi = CultureInfo.GetCultureInfo("vi-VN");
+    var scale = Model.ScaleFactor <= 0m ? 1m : Model.ScaleFactor;
+    var maxGrossScaled = Model.Bars.Count == 0 ? 1m : Math.Max(1m, Model.Bars.Max(b => b.GrossAmount) / scale);
+    var maxNetScaled = Model.Bars.Count == 0 ? 1m : Math.Max(1m, Model.Bars.Max(b => Math.Max(0m, b.NetAmount)) / scale);
+    string FormatScaled(decimal amount) => scale switch
+    {
+        1_000_000_000m or 1_000_000m => (amount / scale).ToString("0.##", vi),
+        1_000m => (amount / scale).ToString("N0", vi),
+        _ => amount.ToString("N0", vi)
+    };
+    string FormatCompactVnd(decimal amount)
+    {
+        if (amount >= 1_000_000_000m) return $"{(amount / 1_000_000_000m).ToString("0.##", vi)} {T("tỷ", "B")}";
+        if (amount >= 1_000_000m) return $"{(amount / 1_000_000m).ToString("0.#", vi)} {T("tr", "M")}";
+        return Money.Vnd(amount);
+    }
+
+    var airlineColors = new[] { "#1655A1", "#086D72", "#4B86C5", "#E08D2B", "#6D7F96" };
+    var routeCount = Model.Routes.Count(x => !x.IsTotal);
+    var currentTopParam = Model.DestinationLimit == int.MaxValue ? "all" : Model.DestinationLimit.ToString(CultureInfo.InvariantCulture);
+    string UrlWith(string? mode = null, int? month = null, int? quarter = null, int? year = null, string? top = null, string? fragment = null)
+    {
+        var args = new Dictionary<string, string?>
+        {
+            ["cheDo"] = mode ?? Model.FilterMode,
+            ["top"] = top ?? currentTopParam,
+            ["hang"] = Model.AirlineValue == "Tất cả hãng" ? null : Model.AirlineValue,
+            ["tuyen"] = Model.RouteValue == "Tất cả tuyến" ? null : Model.RouteValue,
+            ["chuyen"] = string.IsNullOrWhiteSpace(Model.FlightValue) ? null : Model.FlightValue,
+            ["nguonTien"] = string.IsNullOrWhiteSpace(Model.PaymentSourceValue) ? null : Model.PaymentSourceValue
+        };
+        var activeMode = args["cheDo"]!;
+        if (activeMode == "thang")
+        {
+            args["thang"] = (month ?? Model.SelectedMonth).ToString(CultureInfo.InvariantCulture);
+            args["nam"] = (year ?? Model.SelectedYear).ToString(CultureInfo.InvariantCulture);
+        }
+        else if (activeMode == "quy")
+        {
+            args["quy"] = (quarter ?? Model.SelectedQuarter).ToString(CultureInfo.InvariantCulture);
+            args["nam"] = (year ?? Model.SelectedYear).ToString(CultureInfo.InvariantCulture);
+        }
+        else if (activeMode == "nam")
+        {
+            args["nam"] = (year ?? Model.SelectedYear).ToString(CultureInfo.InvariantCulture);
+        }
+        else if (activeMode == "tuy-chon")
+        {
+            args["tuNgay"] = Model.StartDateValue;
+            args["denNgay"] = Model.EndDateValue;
+        }
+        var url = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+            "/quan-ly/bao-cao",
+            args.Where(p => !string.IsNullOrWhiteSpace(p.Value))!);
+        return string.IsNullOrWhiteSpace(fragment) ? url : $"{url}#{fragment}";
+    }
+    string DestinationUrl(string limit) => UrlWith(top: limit, fragment: "report-destinations");
 }
 
-<div class="admin-page">
-    <header class="admin-page-head">
-        <div class="admin-page-head__main">
+<div class="admin-page report-page">
+    <header class="report-hero">
+        <div class="report-hero__main">
             <h1 class="admin-page-title">@T("Báo cáo kinh doanh", "Business reports")</h1>
             <p class="admin-page-subtitle">@Model.Subtitle</p>
+        </div>
+
+        <div class="report-hero__meta">
+            <div class="report-period-pill">
+                @Html.Icon("calendar", 16)
+                <div class="report-period-pill__text">
+                    <strong>@Model.PeriodBadgeText</strong>
+                    <span>@Model.PeriodValue</span>
+                </div>
+            </div>
+            <button type="button" class="av-btn av-btn--outline av-btn--sm report-toggle-all-btn" data-report-toggle-all>
+                @Html.Icon("chevron-down", 16)
+                <span>@T("Thu gọn tất cả", "Collapse all")</span>
+            </button>
+            <button type="button" class="av-btn av-btn--outline av-btn--sm report-print-btn" onclick="window.print()">
+                @Html.Icon("scroll-text", 16)
+                <span>@T("In báo cáo", "Print")</span>
+            </button>
         </div>
     </header>
 
     @if (Model.PeriodError is { } periodError)
     {
-        <p class="av-alert av-alert--warning" role="alert">@periodError @T("Đang hiển thị tháng hiện tại.", "Showing the current month.")</p>
+        <div class="av-alert av-alert--warning" role="alert">
+            <span class="av-alert__icon">@Html.Icon("alert", 20)</span>
+            <div class="av-alert__body">
+                <span class="av-alert__title">@T("Khoảng thời gian chưa hợp lệ", "Invalid reporting period")</span>
+                <span>@periodError @T("Đang hiển thị tháng hiện tại.", "Showing the current month.")</span>
+            </div>
+        </div>
     }
 
-    <form class="admin-filters manager-filters--reports" method="post" action="/quan-ly/bao-cao">
-        @Html.AntiForgeryToken()
+    <section class="av-card report-filter-card" aria-label="@T("Bộ lọc thống kê", "Statistics filter")">
+        <form class="report-filter-form" method="post" action="/quan-ly/bao-cao" data-report-filter-form data-apply-on-submit>
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="cheDo" value="@Model.FilterMode" data-report-mode-input />
+            <input type="hidden" name="top" value="@(Model.DestinationLimit == int.MaxValue ? "all" : Model.DestinationLimit.ToString())" />
 
-        <label class="av-field">
-            <span class="av-label">@Model.PeriodLabel</span>
-            <span class="av-control">
-                <input type="text" name="ky" value="@Model.PeriodValue" />
-                @Html.Icon("calendar", 17)
-            </span>
-        </label>
+            <div class="report-filter-top">
+                <div class="report-mode-tabs" role="tablist" aria-label="@T("Chế độ thống kê", "Statistics mode")">
+                    <button type="button" role="tab"
+                            class="report-mode-tab @(Model.FilterMode == "thang" ? "is-active" : null)"
+                            aria-selected="@(Model.FilterMode == "thang" ? "true" : "false")"
+                            data-mode-tab="thang">
+                        @Html.Icon("calendar", 15)
+                        <span>@T("Theo tháng", "Monthly")</span>
+                    </button>
+                    <button type="button" role="tab"
+                            class="report-mode-tab @(Model.FilterMode == "quy" ? "is-active" : null)"
+                            aria-selected="@(Model.FilterMode == "quy" ? "true" : "false")"
+                            data-mode-tab="quy">
+                        @Html.Icon("layout-dashboard", 15)
+                        <span>@T("Theo quý", "Quarterly")</span>
+                    </button>
+                    <button type="button" role="tab"
+                            class="report-mode-tab @(Model.FilterMode == "nam" ? "is-active" : null)"
+                            aria-selected="@(Model.FilterMode == "nam" ? "true" : "false")"
+                            data-mode-tab="nam">
+                        @Html.Icon("trending-up", 15)
+                        <span>@T("Theo năm", "Yearly")</span>
+                    </button>
+                    <button type="button" role="tab"
+                            class="report-mode-tab @(Model.FilterMode == "tuy-chon" ? "is-active" : null)"
+                            aria-selected="@(Model.FilterMode == "tuy-chon" ? "true" : "false")"
+                            data-mode-tab="tuy-chon">
+                        @Html.Icon("sliders", 15)
+                        <span>@T("Khoảng ngày", "Custom range")</span>
+                    </button>
+                </div>
 
-        <label class="av-field">
-            <span class="av-label">@Model.AirlineLabel</span>
-            <span class="av-control">
-                <select name="hang">
-                    @foreach (var option in Model.AirlineOptions)
-                    {
-                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
-                    }
-                </select>
-                @Html.Icon("chevron-down", 17)
-            </span>
-        </label>
+                <div class="report-quick-presets" aria-label="@T("Chọn nhanh", "Quick presets")">
+                    <span class="report-quick-presets__label">@T("Nhanh:", "Quick:")</span>
+                    <a class="report-preset-chip @(Model.FilterMode == "thang" && Model.SelectedMonth == nowVn.Month && Model.SelectedYear == nowVn.Year ? "is-active" : null)"
+                       href="@UrlWith(mode: "thang", month: nowVn.Month, year: nowVn.Year)">
+                        @T("Tháng này", "This month")
+                    </a>
+                    <a class="report-preset-chip @(Model.FilterMode == "quy" && Model.SelectedQuarter == currentQuarter && Model.SelectedYear == nowVn.Year ? "is-active" : null)"
+                       href="@UrlWith(mode: "quy", quarter: currentQuarter, year: nowVn.Year)">
+                        @T($"Quý {currentQuarter}/{nowVn.Year}", $"Q{currentQuarter}/{nowVn.Year}")
+                    </a>
+                    <a class="report-preset-chip @(Model.FilterMode == "nam" && Model.SelectedYear == nowVn.Year ? "is-active" : null)"
+                       href="@UrlWith(mode: "nam", year: nowVn.Year)">
+                        @T($"Năm {nowVn.Year}", $"Year {nowVn.Year}")
+                    </a>
+                </div>
+            </div>
 
-        <label class="av-field">
-            <span class="av-label">@Model.RouteLabel</span>
-            <span class="av-control">
-                <select name="tuyen">
-                    @foreach (var option in Model.RouteOptions)
-                    {
-                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
-                    }
-                </select>
-                @Html.Icon("chevron-down", 17)
-            </span>
-        </label>
+            <div class="report-filter-grid">
+                <!-- Panel: Theo tháng -->
+                <div class="report-mode-panel report-mode-panel--pair" data-mode-panel="thang" @(Model.FilterMode != "thang" ? "hidden" : null)>
+                    <label class="av-field">
+                        <span class="av-label">@T("Tháng", "Month")</span>
+                        <span class="av-control av-control--choice">
+                            <select name="thang" disabled="@(Model.FilterMode != "thang")">
+                                @foreach (var option in Model.MonthOptions)
+                                {
+                                    <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                }
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+                    <label class="av-field">
+                        <span class="av-label">@T("Năm", "Year")</span>
+                        <span class="av-control av-control--choice">
+                            <select name="nam" disabled="@(Model.FilterMode != "thang")">
+                                @foreach (var option in Model.YearOptions)
+                                {
+                                    <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                }
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+                </div>
 
-        <label class="av-field">
-            <span class="av-label">@T("Số hiệu chuyến", "Flight number")</span>
-            <span class="av-control">
-                <input name="chuyen" type="search" value="@Model.FlightValue" maxlength="20" placeholder="@T("Ví dụ VN216", "Example: VN216")" />
-                @Html.Icon("search", 17)
-            </span>
-        </label>
+                <!-- Panel: Theo quý -->
+                <div class="report-mode-panel report-mode-panel--quarter" data-mode-panel="quy" @(Model.FilterMode != "quy" ? "hidden" : null)>
+                    <div class="av-field">
+                        <span class="av-label">@T("Chọn quý", "Quarter")</span>
+                        <div class="report-quarter-group">
+                            <span class="av-control av-control--choice report-quarter-select">
+                                <select name="quy" disabled="@(Model.FilterMode != "quy")">
+                                    @foreach (var option in Model.QuarterOptions)
+                                    {
+                                        <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 17)
+                            </span>
+                            <div class="report-quarter-pills" role="group" aria-label="@T("Chọn nhanh quý", "Quick quarter selector")">
+                                @for (var q = 1; q <= 4; q++)
+                                {
+                                    <button type="button"
+                                            class="report-quarter-pill @(Model.SelectedQuarter == q ? "is-active" : null)"
+                                            aria-pressed="@(Model.SelectedQuarter == q ? "true" : "false")"
+                                            data-quarter-pill="@q">Q@(q)</button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <label class="av-field">
+                        <span class="av-label">@T("Năm", "Year")</span>
+                        <span class="av-control av-control--choice">
+                            <select name="nam" disabled="@(Model.FilterMode != "quy")">
+                                @foreach (var option in Model.YearOptions)
+                                {
+                                    <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                }
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+                </div>
 
-        <button type="submit" class="av-btn av-btn--primary admin-filters__submit">@Model.ViewText</button>
-        <button type="submit" class="av-btn av-btn--outline admin-filters__submit"
-                formaction="/quan-ly/bao-cao/xuat" data-feedback-download>
-            @Html.Icon("download", 17)
-            <span>@Model.ExportText</span>
-        </button>
-    </form>
+                <!-- Panel: Theo năm -->
+                <div class="report-mode-panel report-mode-panel--single" data-mode-panel="nam" @(Model.FilterMode != "nam" ? "hidden" : null)>
+                    <label class="av-field">
+                        <span class="av-label">@T("Năm thống kê", "Reporting year")</span>
+                        <span class="av-control av-control--choice">
+                            <select name="nam" disabled="@(Model.FilterMode != "nam")">
+                                @foreach (var option in Model.YearOptions)
+                                {
+                                    <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                                }
+                            </select>
+                            @Html.Icon("chevron-down", 17)
+                        </span>
+                    </label>
+                </div>
 
-    <section class="admin-kpis" aria-label="@T("Chỉ số kinh doanh", "Business metrics")">
-        @foreach (var kpi in Model.Kpis)
+                <!-- Panel: Khoảng ngày tùy chọn -->
+                <div class="report-mode-panel report-mode-panel--pair" data-mode-panel="tuy-chon" @(Model.FilterMode != "tuy-chon" ? "hidden" : null)>
+                    <label class="av-field">
+                        <span class="av-label">@T("Từ ngày", "From date")</span>
+                        <span class="av-control" data-date-picker>
+                            <input type="date" name="tuNgay" value="@Model.StartDateValue" disabled="@(Model.FilterMode != "tuy-chon")" />
+                        </span>
+                    </label>
+                    <label class="av-field">
+                        <span class="av-label">@T("Đến ngày", "To date")</span>
+                        <span class="av-control" data-date-picker>
+                            <input type="date" name="denNgay" value="@Model.EndDateValue" disabled="@(Model.FilterMode != "tuy-chon")" />
+                        </span>
+                    </label>
+                </div>
+
+                <!-- Bộ lọc chiều dữ liệu -->
+                <label class="av-field">
+                    <span class="av-label">@Model.AirlineLabel</span>
+                    <span class="av-control av-control--choice">
+                        <select name="hang">
+                            @foreach (var option in Model.AirlineOptions)
+                            {
+                                <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                            }
+                        </select>
+                        @Html.Icon("chevron-down", 17)
+                    </span>
+                </label>
+
+                <label class="av-field">
+                    <span class="av-label">@Model.RouteLabel</span>
+                    <span class="av-control av-control--choice">
+                        <select name="tuyen">
+                            @foreach (var option in Model.RouteOptions)
+                            {
+                                <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                            }
+                        </select>
+                        @Html.Icon("chevron-down", 17)
+                    </span>
+                </label>
+
+                <label class="av-field">
+                    <span class="av-label">@T("Số hiệu chuyến", "Flight number")</span>
+                    <span class="av-control">
+                        <input name="chuyen" type="search" value="@Model.FlightValue" maxlength="20" placeholder="@T("VD: VN216", "e.g. VN216")" />
+                        @Html.Icon("search", 17)
+                    </span>
+                </label>
+
+                <label class="av-field">
+                    <span class="av-label">@T("Nguồn tiền", "Payment source")</span>
+                    <span class="av-control av-control--choice">
+                        <select name="nguonTien">
+                            @foreach (var option in Model.PaymentSourceOptions)
+                            {
+                                <option value="@option.Value" selected="@(option.IsSelected ? "selected" : null)">@option.Label</option>
+                            }
+                        </select>
+                        @Html.Icon("chevron-down", 17)
+                    </span>
+                </label>
+            </div>
+
+            <details class="report-export-picker" data-export-picker>
+                <summary class="report-export-picker__summary">
+                    <span>@Html.Icon("sliders", 15) @T("Chọn các phần muốn xuất ra file (Excel / PDF / CSV)", "Choose sections to include in exported report (Excel / PDF / CSV)")</span>
+                    <span class="report-count-badge" data-export-count>@T("13 / 13 mục", "13 / 13 sections")</span>
+                </summary>
+                <div class="report-export-picker__body">
+                    <div class="report-export-picker__tools">
+                        <button type="button" class="report-preset-chip" data-export-select-all>@T("Chọn tất cả", "Select all")</button>
+                        <button type="button" class="report-preset-chip" data-export-clear-all>@T("Bỏ chọn hết", "Clear all")</button>
+                        <span class="av-caption">@T("Tích chọn các mục cần đưa vào file Excel, PDF hoặc CSV trước khi bấm nút xuất bên dưới.", "Check the sections to include in Excel, PDF or CSV before exporting below.")</span>
+                    </div>
+                    <div class="report-export-chips">
+                        @foreach (var (key, label) in new[]
+                        {
+                            ("overview", T("Tổng quan & KPI", "Overview & KPIs")),
+                            ("payment-source", T("Phân loại nguồn tiền", "Payment sources")),
+                            ("annual-cash", T("Thu / chi 3 năm", "3-year cashflow")),
+                            ("product-year", T("Bán SP theo quý & tháng", "Quarterly & monthly sales")),
+                            ("product-top", T("Top sản phẩm (tuyến)", "Top products (routes)")),
+                            ("employee", T("Theo nhân viên", "By employee")),
+                            ("customer", T("Theo khách hàng", "By customer")),
+                            ("promotions", T("Hiệu quả khuyến mãi", "Promotions")),
+                            ("breakdown", T("Phân tích kỳ con & xu hướng", "Sub-period & trend")),
+                            ("airlines", T("Doanh thu theo hãng", "By airline")),
+                            ("destinations", T("Địa điểm nổi bật", "Top destinations")),
+                            ("routes", T("Chi tiết tuyến bay", "Route details")),
+                            ("flights", T("Chi tiết chuyến bay", "Flight details"))
+                        })
+                        {
+                            <label class="report-export-chip">
+                                <input type="checkbox" name="mucXuat" value="@key" checked data-export-section />
+                                <span>@label</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+            </details>
+
+            <div class="report-filter-footer">
+                <div class="report-filter-summary">
+                    @Html.Icon("info", 15)
+                    <span>
+                        @T("Kỳ đối chiếu:", "Comparison:") <strong>@Model.PeriodComparisonText</strong>
+                    </span>
+                </div>
+                <div class="manager-report-actions">
+                    <a href="/quan-ly/bao-cao" class="av-btn av-btn--ghost av-btn--sm">
+                        @Html.Icon("refresh", 15)
+                        <span>@T("Mặc định", "Reset")</span>
+                    </a>
+                    <button type="submit" class="av-btn av-btn--outline av-btn--sm"
+                            formaction="/quan-ly/bao-cao/xuat" formtarget="_blank" name="dinhDang" value="pdf-print">
+                        @Html.Icon("scroll-text", 16) <span>@T("In báo cáo PDF", "Print PDF report")</span>
+                    </button>
+                    <button type="submit" class="av-btn av-btn--outline av-btn--sm"
+                            formaction="/quan-ly/bao-cao/xuat" name="dinhDang" value="pdf" data-feedback-download>
+                        @Html.Icon("download", 16) <span>@T("Tải PDF", "Download PDF")</span>
+                    </button>
+                    <button type="submit" class="av-btn av-btn--outline av-btn--sm"
+                            formaction="/quan-ly/bao-cao/xuat" data-feedback-download>
+                        @Html.Icon("download", 16) <span>@T("Tải CSV", "Download CSV")</span>
+                    </button>
+                    <button type="submit" class="av-btn av-btn--outline av-btn--sm" formaction="/quan-ly/bao-cao/xuat" name="dinhDang" value="xlsx" data-feedback-download>
+                        @Html.Icon("download", 16) <span>@T("Xuất Excel (.xlsx)", "Export Excel (.xlsx)")</span>
+                    </button>
+                    <button type="submit" class="av-btn av-btn--primary">
+                        @Html.Icon("chart", 17)
+                        <span>@Model.ViewText</span>
+                    </button>
+                </div>
+            </div>
+        </form>
+    </section>
+
+    <section class="admin-kpis report-kpis" aria-label="@T("Chỉ số kinh doanh", "Business metrics")">
+        @{
+            var kpiVariants = new[] { "primary", "success", "info", "warning" };
+        }
+        @for (var i = 0; i < Model.Kpis.Count; i++)
         {
-            <article class="admin-kpi">
+            var kpi = Model.Kpis[i];
+            var variant = kpiVariants[i % kpiVariants.Length];
+            <article class="admin-kpi report-kpi report-kpi--@variant">
                 <div class="admin-kpi__head">
                     <span class="admin-kpi__label">@kpi.Label</span>
-                    @Html.Icon(kpi.Icon, 18)
+                    <span class="report-kpi__icon report-kpi__icon--@variant">
+                        @Html.Icon(kpi.Icon, 18)
+                    </span>
                 </div>
-                <span class="admin-kpi__value">@kpi.Value</span>
-                <span class="admin-kpi__meta admin-kpi__meta--@kpi.Tone">@kpi.Meta</span>
+                <span class="admin-kpi__value report-kpi__value">@kpi.Value</span>
+                <span class="report-kpi__pill report-kpi__pill--@kpi.Tone">@kpi.Meta</span>
             </article>
         }
     </section>
 
-    <section class="admin-grid manager-grid--reports">
-        <article class="av-card admin-card">
+    @if (Model.ByPaymentSource.Count > 0)
+    {
+        var totalSourceGross = Model.ByPaymentSource.Sum(x => x.GrossAmount);
+        var maxSourceGross = Math.Max(1m, Model.ByPaymentSource.Max(x => x.GrossAmount));
+        var sourceColors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["TienMat"] = "#059669",
+            ["TheNganHang"] = "#1655A1",
+            ["ChuyenKhoan"] = "#D97706"
+        };
+        <section class="av-card admin-card" id="report-payment-sources">
             <div class="av-card__body admin-card__body">
-                <div class="admin-card__head-main">
-                    <h2 class="av-card__title">@Model.TrendTitle</h2>
-                    <span class="av-caption">@Model.TrendSubtitle</span>
+                <div class="report-card-head">
+                    <div class="admin-card__head-main">
+                        <h2 class="av-card__title">@T("Phân loại doanh thu theo nguồn tiền", "Revenue breakdown by payment source")</h2>
+                        <span class="av-caption">
+                            @T("Tiền mặt tại quầy · Thẻ ngân hàng · Chuyển khoản VietQR", "Cash at counter · Bank card · VietQR transfer")
+                            @if (!string.IsNullOrEmpty(Model.PaymentSourceValue))
+                            {
+                                <text> · <strong>@T("Đang lọc:", "Filtered:") @Model.PaymentSourceLabel</strong></text>
+                            }
+                        </span>
+                    </div>
                 </div>
 
-                <div class="admin-chart">
-                    <div class="admin-chart__legend">
-                        <span class="av-micro">@Model.ChartUnit</span>
-                        <span class="manager-chart__legend">@Model.ChartLegend</span>
-                    </div>
-
-                    <div class="admin-chart__plot" role="region" tabindex="0"
-                         aria-label="@Model.TrendTitle — @Model.TrendSubtitle">
-                        @foreach (var bar in Model.Bars)
+                <div class="sales-comparison">
+                    <div class="sales-comparison__chart">
+                        @for (var i = 0; i < Model.ByPaymentSource.Count; i++)
                         {
-                            <div class="admin-chart__col">
-                                <span class="admin-chart__value @(bar.IsCurrent ? "is-current" : null)">@bar.ValueText</span>
-                                <div class="admin-chart__track">
-                                    <span class="admin-chart__bar @(bar.IsCurrent ? "is-current" : null)"
-                                          style="height:@Model.HeightPercent(bar)%"></span>
-                                </div>
-                                <span class="admin-chart__label">@bar.Label</span>
+                            var src = Model.ByPaymentSource[i];
+                            var pct = totalSourceGross > 0 ? Math.Round(src.GrossAmount * 100m / totalSourceGross, 1) : 0m;
+                            var barPct = src.GrossAmount > 0 ? Math.Max(6, (int)Math.Round(src.GrossAmount * 100m / maxSourceGross)) : 0;
+                            var color = sourceColors.GetValueOrDefault(src.Code, "#1655A1");
+                            var isCurrentFilter = string.Equals(Model.PaymentSourceValue, src.Code, StringComparison.OrdinalIgnoreCase);
+                            <div class="sales-bar-row @(isCurrentFilter ? "is-highlighted" : null)">
+                                <span class="sales-bar-row__rank">@(i + 1)</span>
+                                <span class="sales-bar-row__label">@src.Label</span>
+                                <span class="sales-bar-row__track">
+                                    <span class="sales-bar-row__fill" style="width:@barPct%;background:@color"></span>
+                                </span>
+                                <span class="sales-bar-row__value">@Money.Vnd(src.GrossAmount) (@pct.ToString("0.#", vi)%)</span>
                             </div>
                         }
                     </div>
+
+                    <div class="admin-table">
+                        <table class="av-table report-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col">@T("Nguồn tiền", "Payment source")</th>
+                                    <th scope="col" class="num">@T("Giao dịch", "Tx")</th>
+                                    <th scope="col" class="num">@T("Tổng thu", "Collected")</th>
+                                    <th scope="col" class="num">@T("Đã hoàn", "Refunded")</th>
+                                    <th scope="col" class="num">@T("Thu ròng", "Net")</th>
+                                    <th scope="col" class="num">@T("Tỷ trọng", "Share")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var src in Model.ByPaymentSource)
+                                {
+                                    var pct = totalSourceGross > 0 ? Math.Round(src.GrossAmount * 100m / totalSourceGross, 1) : 0m;
+                                    <tr class="@(string.Equals(Model.PaymentSourceValue, src.Code, StringComparison.OrdinalIgnoreCase) ? "is-selected" : null)">
+                                        <th scope="row">@src.Label</th>
+                                        <td class="num">@src.Transactions.ToString("N0", vi)</td>
+                                        <td class="num">@Money.Vnd(src.GrossAmount)</td>
+                                        <td class="num">@Money.Vnd(src.RefundAmount)</td>
+                                        <td class="num"><strong>@Money.Vnd(src.NetAmount)</strong></td>
+                                        <td class="num">@pct.ToString("0.#", vi)%</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <th scope="row">@T("Tổng cộng", "Total")</th>
+                                    <td class="num">@Model.ByPaymentSource.Sum(x => x.Transactions).ToString("N0", vi)</td>
+                                    <td class="num">@Money.Vnd(totalSourceGross)</td>
+                                    <td class="num">@Money.Vnd(Model.ByPaymentSource.Sum(x => x.RefundAmount))</td>
+                                    <td class="num"><strong>@Money.Vnd(Model.ByPaymentSource.Sum(x => x.NetAmount))</strong></td>
+                                    <td class="num">@(totalSourceGross > 0 ? "100%" : "0%")</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
                 </div>
+            </div>
+        </section>
+    }
+
+    <section class="admin-grid manager-grid--reports report-charts-grid">
+        <!-- Biểu đồ xu hướng -->
+        <article class="av-card admin-card report-chart-card" data-report-chart
+                 data-max-gross="@maxGrossScaled.ToString("0.####", CultureInfo.InvariantCulture)"
+                 data-max-net="@maxNetScaled.ToString("0.####", CultureInfo.InvariantCulture)">
+            <div class="av-card__body admin-card__body">
+                <div class="report-card-head">
+                    <div class="admin-card__head-main">
+                        <h2 class="av-card__title">@Model.TrendTitle</h2>
+                        <span class="av-caption">@Model.TrendSubtitle</span>
+                    </div>
+                    @if (Model.Bars.Any(bar => bar.GrossAmount != 0 || bar.NetAmount != 0))
+                    {
+                    <div class="report-metric-switch" role="group" aria-label="@T("Chỉ số biểu đồ", "Chart metric")">
+                        <button type="button" class="report-metric-btn is-active" aria-pressed="true" data-chart-metric="gross">
+                            @T("Doanh thu gộp", "Gross")
+                        </button>
+                        <button type="button" class="report-metric-btn" aria-pressed="false" data-chart-metric="net">
+                            @T("Thu ròng", "Net")
+                        </button>
+                    </div>
+                    }
+                </div>
+
+                @if (Model.Bars.All(bar => bar.GrossAmount == 0 && bar.NetAmount == 0))
+                {
+                    <div class="report-empty-state">
+                        @Html.Icon("chart", 24)
+                        <span>@T("Chưa có giao dịch thu hoặc hoàn trong khoảng thời gian của biểu đồ.", "No collections or refunds in the chart period.")</span>
+                    </div>
+                }
+                else
+                {
+                <div class="report-chart-wrap">
+                    <div class="admin-chart__legend">
+                        <span class="av-micro">@Model.ChartUnit</span>
+                        <span class="report-chart__legend" data-chart-legend
+                              data-gross-label="@T("● Doanh thu gộp", "● Gross revenue")"
+                              data-net-label="@T("● Thu ròng thực nhận", "● Net revenue")">
+                            @T("● Doanh thu gộp", "● Gross revenue")
+                        </span>
+                    </div>
+
+                    <div class="report-tooltip" data-chart-tooltip hidden role="status" aria-live="polite">
+                        <strong data-tt-period></strong>
+                        <div class="report-tooltip__grid">
+                            <span>@T("Đã thu:", "Collected:")</span><strong data-tt-gross></strong>
+                            <span>@T("Đã hoàn:", "Refunded:")</span><strong data-tt-refund></strong>
+                            <span>@T("Thu ròng:", "Net:")</span><strong data-tt-net></strong>
+                            <span>@T("Vé xuất:", "Tickets:")</span><strong data-tt-tickets></strong>
+                        </div>
+                    </div>
+
+                    <div class="report-plot-shell">
+                        <div class="report-gridlines" aria-hidden="true">
+                            <span>@FormatScaled(maxGrossScaled * scale)</span>
+                            <span>@FormatScaled(maxGrossScaled * scale * 0.75m)</span>
+                            <span>@FormatScaled(maxGrossScaled * scale * 0.5m)</span>
+                            <span>@FormatScaled(maxGrossScaled * scale * 0.25m)</span>
+                            <span>0</span>
+                        </div>
+
+                        <div class="admin-chart__plot report-chart__plot @(Model.Bars.Count > 8 ? "is-dense" : null)"
+                             role="region" tabindex="0" aria-label="@Model.TrendTitle — @Model.TrendSubtitle">
+                            @foreach (var bar in Model.Bars)
+                            {
+                                var netScaled = Math.Max(0m, bar.NetAmount) / scale;
+                                var netText = FormatScaled(Math.Max(0m, bar.NetAmount));
+                                <div class="admin-chart__col report-chart__col @(bar.IsCurrent ? "is-current" : null)"
+                                     tabindex="0"
+                                     data-bar-col
+                                     data-gross-scaled="@bar.Value.ToString("0.####", CultureInfo.InvariantCulture)"
+                                     data-net-scaled="@netScaled.ToString("0.####", CultureInfo.InvariantCulture)"
+                                     data-gross-text="@bar.ValueText"
+                                     data-net-text="@netText"
+                                     data-tt-period="@(bar.FullLabel ?? bar.Label)"
+                                     data-tt-gross="@Money.Vnd(bar.GrossAmount)"
+                                     data-tt-refund="@Money.Vnd(bar.RefundAmount)"
+                                     data-tt-net="@Money.Vnd(bar.NetAmount)"
+                                     data-tt-tickets="@bar.TicketsCount.ToString("N0", vi)">
+                                    <span class="admin-chart__value @(bar.IsCurrent ? "is-current" : null)" data-bar-value>@bar.ValueText</span>
+                                    <div class="admin-chart__track report-chart__track">
+                                        @if (!string.IsNullOrEmpty(bar.DrillHref))
+                                        {
+                                            <a class="admin-chart__bar report-chart__bar @(bar.IsCurrent ? "is-current" : null)"
+                                               href="@bar.DrillHref"
+                                               style="height:@Model.HeightPercent(bar)%"
+                                               title="@(bar.FullLabel ?? bar.Label): @Money.Vnd(bar.GrossAmount)"
+                                               data-bar-fill>
+                                                <span class="av-sr-only">@(bar.FullLabel ?? bar.Label)</span>
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            <span class="admin-chart__bar report-chart__bar @(bar.IsCurrent ? "is-current" : null)"
+                                                  style="height:@Model.HeightPercent(bar)%"
+                                                  data-bar-fill></span>
+                                        }
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(bar.DrillHref))
+                                    {
+                                        <a class="admin-chart__label report-chart__label" href="@bar.DrillHref">@bar.Label</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="admin-chart__label report-chart__label">@bar.Label</span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+                }
             </div>
         </article>
 
-        <article class="av-card admin-card">
+        <!-- Cơ cấu doanh thu theo hãng (Donut + Progress) -->
+        <article class="av-card admin-card report-airline-card">
             <div class="av-card__body admin-card__body">
                 <div class="admin-card__head-main">
                     <h2 class="av-card__title">@Model.AirlineTitle</h2>
                     <span class="av-caption">@Model.AirlineSubtitle</span>
                 </div>
 
-                <div class="manager-airlines">
-                    @foreach (var airline in Model.Airlines)
-                    {
-                        <div class="manager-airline">
-                            <div class="manager-airline__head">
-                                <span>@airline.Name</span>
-                                <span>@airline.Amount</span>
-                            </div>
-                            <div class="manager-share-track">
-                                <span class="manager-share-fill manager-share-fill--@airline.Tone"
-                                      style="width:@airline.Percent%"></span>
-                            </div>
-                            <span class="av-micro">@airline.ShareText</span>
+                @if (Model.Airlines.Count == 0)
+                {
+                    <div class="report-empty-state">
+                        @Html.Icon("plane", 26)
+                        <p>@T("Chưa có giao dịch thu tiền theo hãng trong kỳ đã chọn.", "No airline revenue recorded for the selected period.")</p>
+                    </div>
+                }
+                else
+                {
+                    var radius = 58.0;
+                    var circumference = 2.0 * Math.PI * radius;
+                    var offset = 0.0;
+
+                    <div class="report-donut-wrap">
+                        <svg class="report-donut" viewBox="0 0 160 160" role="img" aria-label="@Model.AirlineTitle">
+                            <circle class="report-donut__bg" cx="80" cy="80" r="58" />
+                            @for (var i = 0; i < Model.Airlines.Count; i++)
+                            {
+                                var item = Model.Airlines[i];
+                                var pct = (double)Math.Max(0m, item.SharePercent > 0m ? item.SharePercent : item.Percent);
+                                var segLen = circumference * (pct / 100.0);
+                                var gap = Model.Airlines.Count > 1 ? Math.Min(3.0, segLen * 0.15) : 0.0;
+                                var dash = Math.Max(1.0, segLen - gap);
+                                var color = airlineColors[i % airlineColors.Length];
+                                <circle class="report-donut__seg"
+                                        cx="80" cy="80" r="58"
+                                        stroke="@color"
+                                        stroke-dasharray="@dash.ToString("0.##", CultureInfo.InvariantCulture) @circumference.ToString("0.##", CultureInfo.InvariantCulture)"
+                                        stroke-dashoffset="@((-offset).ToString("0.##", CultureInfo.InvariantCulture))">
+                                    <title>@item.Name: @item.Amount (@item.ShareText)</title>
+                                </circle>
+                                offset += segLen;
+                            }
+                        </svg>
+                        <div class="report-donut__center">
+                            <span class="report-donut__caption">@T("Tổng đã thu", "Collected")</span>
+                            <strong class="report-donut__total">@FormatCompactVnd(Model.TotalGrossAmount)</strong>
                         </div>
-                    }
-                </div>
+                    </div>
+
+                    <div class="manager-airlines report-airlines">
+                        @for (var i = 0; i < Model.Airlines.Count; i++)
+                        {
+                            var airline = Model.Airlines[i];
+                            var color = airlineColors[i % airlineColors.Length];
+                            <div class="manager-airline report-airline-item">
+                                <div class="manager-airline__head">
+                                    <span class="report-airline-name">
+                                        <span class="report-color-dot" style="background:@color" aria-hidden="true"></span>
+                                        <span>@airline.Name</span>
+                                    </span>
+                                    <strong>@airline.Amount</strong>
+                                </div>
+                                <div class="manager-share-track">
+                                    <span class="manager-share-fill"
+                                          style="width:@airline.Percent%;background:@color"></span>
+                                </div>
+                                <span class="av-micro">@airline.ShareText</span>
+                            </div>
+                        }
+                    </div>
+                }
             </div>
         </article>
     </section>
 
-    <section class="av-card admin-card">
-        <div class="av-card__body admin-card__body">
+    @* 7.1 Tổng thu tổng chi 3 năm gần đây (Trái: biểu đồ, Phải: bảng số liệu) *@
+    <section class="av-card admin-card" id="stats-annual-cash"><div class="av-card__body admin-card__body">
+        <div class="report-card-head">
             <div class="admin-card__head-main">
-                <h2 class="av-card__title">@Model.RoutesTitle</h2>
-                <span class="av-caption">@Model.RoutesSubtitle</span>
+                <h2 class="av-card__title">@T("Tổng thu và tổng chi hoàn vé · 3 năm gần đây", "Total collections & refunds · last 3 years")</h2>
+                <p class="av-caption">@T("Toàn hệ thống · Giao dịch hoàn tất bằng VND · Trái: biểu đồ · Phải: bảng số liệu", "System-wide · Completed VND transactions · Left: chart · Right: data table")</p>
             </div>
-
-            <div class="admin-table" role="region" tabindex="0" aria-label="@Model.RoutesTitle">
-                <table class="av-table manager-table--reports">
-                    <thead>
-                        <tr>
-                            <th scope="col">@T("Tuyến bay", "Route")</th>
-                            <th scope="col">@T("Vé đã xuất", "Tickets issued")</th>
-                            <th scope="col">@T("Doanh thu gộp", "Gross revenue")</th>
-                            <th scope="col">@T("Tiền đã hoàn", "Refunds")</th>
-                            <th scope="col">@T("Doanh thu sau hoàn", "Net revenue")</th>
-                        </tr>
-                    </thead>
+            <div class="sales-legend" aria-hidden="true">
+                <span class="sales-legend__item"><span class="sales-legend__dot sales-legend__dot--income"></span>@T("Tổng thu", "Collected")</span>
+                <span class="sales-legend__item"><span class="sales-legend__dot sales-legend__dot--refund"></span>@T("Tổng chi (hoàn vé)", "Refunded")</span>
+            </div>
+        </div>
+        @{
+            var annualMax = Model.AnnualCash.Select(r => Math.Max(r.Income, r.Refund)).DefaultIfEmpty(0m).Max();
+            var annualIncomeSum = Model.AnnualCash.Sum(r => r.Income);
+            var annualRefundSum = Model.AnnualCash.Sum(r => r.Refund);
+        }
+        <div class="sales-comparison">
+            <div class="sales-chart-panel" role="img" aria-label="@T("Biểu đồ tổng thu và tổng chi 3 năm gần đây", "3-year collections and refunds chart")">
+                @foreach (var r in Model.AnnualCash)
+                {
+                    var inPct = annualMax > 0 ? Math.Round((double)(r.Income * 100m / annualMax), 1) : 0;
+                    var outPct = annualMax > 0 ? Math.Round((double)(r.Refund * 100m / annualMax), 1) : 0;
+                    <div class="sales-pair-group">
+                        <div class="sales-pair-group__year">@r.Year</div>
+                        <div class="sales-bar-row">
+                            <span class="sales-bar-label">@T("Thu", "In")</span>
+                            <div class="sales-bar-track"><span class="sales-bar-fill sales-bar-fill--income" style="width:@inPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span></div>
+                            <strong class="sales-bar-val">@FormatCompactVnd(r.Income)</strong>
+                        </div>
+                        <div class="sales-bar-row">
+                            <span class="sales-bar-label">@T("Chi", "Out")</span>
+                            <div class="sales-bar-track"><span class="sales-bar-fill sales-bar-fill--refund" style="width:@outPct.ToString("0.#", CultureInfo.InvariantCulture)%"></span></div>
+                            <strong class="sales-bar-val">@FormatCompactVnd(r.Refund)</strong>
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="admin-table" role="region" tabindex="0" aria-label="@T("Bảng số liệu thu chi 3 năm", "3-year cashflow table")">
+                <table class="av-table report-table">
+                    <thead><tr><th>@T("Năm", "Year")</th><th class="is-num">@T("Tổng thu", "Collected")</th><th class="is-num">@T("Tổng chi (hoàn)", "Refunded")</th><th class="is-num">@T("Thu ròng", "Net cash")</th></tr></thead>
                     <tbody>
-                        @foreach (var row in Model.Routes)
+                        @foreach (var r in Model.AnnualCash)
                         {
-                            <tr class="@(row.IsTotal ? "manager-row--total" : null)">
-                                <td class="manager-flight-name">@row.Route</td>
-                                <td>@row.Tickets</td>
-                                <td>@row.Gross</td>
-                                <td>@row.Refunded</td>
-                                <td>@row.Net</td>
+                            <tr>
+                                <th>@r.Year</th>
+                                <td class="is-num">@Money.Vnd(r.Income)</td>
+                                <td class="is-num @(r.Refund > 0 ? "report-neg" : null)">@Money.Vnd(r.Refund)</td>
+                                <td class="is-num report-net-cell">@Money.Vnd(r.Net)</td>
                             </tr>
                         }
                     </tbody>
+                    @if (Model.AnnualCash.Count > 0)
+                    {
+                        <tfoot>
+                            <tr class="manager-row--total">
+                                <th>@T("Tổng 3 năm", "3-year total")</th>
+                                <td class="is-num">@Money.Vnd(annualIncomeSum)</td>
+                                <td class="is-num">@Money.Vnd(annualRefundSum)</td>
+                                <td class="is-num report-net-cell">@Money.Vnd(annualIncomeSum - annualRefundSum)</td>
+                            </tr>
+                        </tfoot>
+                    }
                 </table>
             </div>
+        </div>
+    </div></section>
+
+    @* 7.2A Tổng tiền bán sản phẩm theo quý & tháng năm hiện hành *@
+    <section class="av-card admin-card" id="stats-product-year" data-sales-tabs><div class="av-card__body admin-card__body">
+        <div class="report-card-head">
+            <div class="admin-card__head-main">
+                <h2 class="av-card__title">@T($"Tổng tiền bán sản phẩm theo quý & tháng · Năm {Model.CurrentYear}", $"Product sales by quarter & month · {Model.CurrentYear}")</h2>
+                <p class="av-caption">@T("Năm hiện hành · Theo bộ lọc hãng, tuyến, chuyến · Trái: biểu đồ · Phải: bảng số liệu", "Current year · Filtered by airline, route & flight · Left: chart · Right: data table")</p>
+            </div>
+            <div class="sales-subtabs" role="tablist" aria-label="@T("Chế độ xem năm hiện hành", "Current year view")">
+                <button type="button" role="tab" class="report-preset-chip is-active" aria-selected="true" data-sales-tab="quarter">@T("Theo quý (Q1–Q4)", "By quarter (Q1–Q4)")</button>
+                <button type="button" role="tab" class="report-preset-chip" aria-selected="false" data-sales-tab="month">@T("Theo tháng (T01–T12)", "By month (M01–M12)")</button>
+            </div>
+        </div>
+
+        @foreach (var (panelKey, panelTitle, rows, isDefault) in new[]
+        {
+            ("quarter", T($"Theo quý năm {Model.CurrentYear}", $"Quarters {Model.CurrentYear}"), Model.CurrentYearProductQuarters, true),
+            ("month", T($"Theo tháng năm {Model.CurrentYear}", $"Months {Model.CurrentYear}"), Model.CurrentYearProductMonths, false)
+        })
+        {
+            var periodMax = rows.Select(x => x.GrossAmount).DefaultIfEmpty(0m).Max();
+            var periodTotalGross = rows.Sum(x => x.GrossAmount);
+            var periodTotalRefund = rows.Sum(x => x.RefundAmount);
+            var periodTotalTickets = rows.Sum(x => x.Tickets);
+            <div class="sales-tab-panel" data-sales-panel="@panelKey" @(isDefault ? null : "hidden")>
+                <p class="sales-print-subheading">@panelTitle</p>
+                <div class="sales-comparison">
+                    <div class="sales-chart-panel" role="img" aria-label="@panelTitle">
+                        @foreach (var item in rows)
+                        {
+                            var pct = periodMax > 0 ? Math.Round((double)(item.GrossAmount * 100m / periodMax), 1) : 0;
+                            <div class="sales-bar-row">
+                                <span class="sales-bar-label" title="@item.DateRange">@item.Label</span>
+                                <div class="sales-bar-track"><span class="sales-bar-fill sales-bar-fill--product" style="width:@pct.ToString("0.#", CultureInfo.InvariantCulture)%"></span></div>
+                                <strong class="sales-bar-val">@FormatCompactVnd(item.GrossAmount)</strong>
+                            </div>
+                        }
+                    </div>
+                    <div class="admin-table" role="region" tabindex="0" aria-label="@panelTitle">
+                        <table class="av-table report-table">
+                            <thead>
+                                <tr>
+                                    <th>@T("Kỳ", "Period")</th>
+                                    <th class="is-num">@T("Số vé", "Tickets")</th>
+                                    <th class="is-num">@T("Tổng tiền bán", "Product sales")</th>
+                                    <th class="is-num">@T("Đã hoàn", "Refunded")</th>
+                                    <th class="is-num">@T("Thu ròng", "Net")</th>
+                                    <th class="is-num">@T("Tỷ trọng", "Share")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in rows)
+                                {
+                                    var share = periodTotalGross > 0 ? (item.GrossAmount * 100m / periodTotalGross).ToString("0.0", vi) + "%" : "0%";
+                                    <tr>
+                                        <th title="@item.DateRange">@item.Label</th>
+                                        <td class="is-num">@item.Tickets.ToString("N0", vi)</td>
+                                        <td class="is-num">@Money.Vnd(item.GrossAmount)</td>
+                                        <td class="is-num @(item.RefundAmount > 0 ? "report-neg" : null)">@Money.Vnd(item.RefundAmount)</td>
+                                        <td class="is-num report-net-cell">@Money.Vnd(item.NetAmount)</td>
+                                        <td class="is-num">@share</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            @if (rows.Count > 0)
+                            {
+                                <tfoot>
+                                    <tr class="manager-row--total">
+                                        <th>@T($"Tổng năm {Model.CurrentYear}", $"Total {Model.CurrentYear}")</th>
+                                        <td class="is-num">@periodTotalTickets.ToString("N0", vi)</td>
+                                        <td class="is-num">@Money.Vnd(periodTotalGross)</td>
+                                        <td class="is-num">@Money.Vnd(periodTotalRefund)</td>
+                                        <td class="is-num report-net-cell">@Money.Vnd(periodTotalGross - periodTotalRefund)</td>
+                                        <td class="is-num">100%</td>
+                                    </tr>
+                                </tfoot>
+                            }
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+    </div></section>
+
+    @* 7.2B & 7.3 Top sản phẩm, Doanh số nhân viên, Doanh số khách hàng (Trái: biểu đồ, Phải: bảng số liệu) *@
+    @foreach (var (anchorId, title, subjectCol, countCol, rows, fullTotal, barModifier) in new[] {
+        ("stats-product-top", T("Top sản phẩm (tuyến bay) bán chạy", "Top product sales (routes)"), T("Sản phẩm (Tuyến bay)", "Product (Route)"), T("Số vé", "Tickets"), Model.ByProduct, Model.ByProductTotal, "product"),
+        ("stats-employee", T("Tổng tiền bán hàng theo nhân viên", "Sales by employee"), T("Nhân viên", "Employee"), T("Số GD", "Tx"), Model.ByCashier, Model.ByCashierTotal, "staff"),
+        ("stats-customer", T("Tổng tiền bán hàng theo khách hàng", "Sales by customer"), T("Khách hàng", "Customer"), T("Số GD", "Tx"), Model.ByCustomer, Model.ByCustomerTotal, "customer") })
+    {
+        var denom = fullTotal > 0m ? fullTotal : rows.Sum(r => r.Amount);
+        var maxRow = rows.Count > 0 ? Math.Max(1m, rows[0].Amount) : 1m;
+        <section class="av-card admin-card" id="@anchorId"><div class="av-card__body admin-card__body">
+            <div class="report-card-head">
+                <div class="admin-card__head-main">
+                    <h2 class="av-card__title">@title</h2>
+                    <p class="av-caption">@Model.PeriodBadgeText · @Model.PeriodValue</p>
+                </div>
+                <div class="report-card-controls">
+                    <nav class="report-quick-presets" aria-label="@T("Kỳ thống kê", "Period switch")">
+                        <a class="report-preset-chip @(Model.FilterMode == "thang" ? "is-active" : null)" href="@UrlWith(mode: "thang", month: nowVn.Month, year: nowVn.Year, fragment: anchorId)">@T("Tháng", "Month")</a>
+                        <a class="report-preset-chip @(Model.FilterMode == "quy" ? "is-active" : null)" href="@UrlWith(mode: "quy", quarter: currentQuarter, year: nowVn.Year, fragment: anchorId)">@T("Quý", "Quarter")</a>
+                        <a class="report-preset-chip @(Model.FilterMode == "nam" ? "is-active" : null)" href="@UrlWith(mode: "nam", year: nowVn.Year, fragment: anchorId)">@T("Năm", "Year")</a>
+                    </nav>
+                    <nav class="report-quick-presets" aria-label="@T("Số dòng hiển thị", "Rows shown")">
+                        @foreach (var (limit, value, label) in new[] { (5,"5","Top 5"), (10,"10","Top 10"), (int.MaxValue,"all",T("Tất cả","All")) })
+                        {
+                            <a class="report-preset-chip @(limit == Model.DestinationLimit ? "is-active" : null)" href="@UrlWith(top: value, fragment: anchorId)">@label</a>
+                        }
+                    </nav>
+                </div>
+            </div>
+            @if (rows.Count == 0)
+            {
+                <p class="report-empty-state report-empty-state--inline">@T("Chưa có dữ liệu trong kỳ đã chọn.", "No data for this period.")</p>
+            }
+            else
+            {
+                <div class="sales-comparison">
+                    <div class="sales-chart-panel" role="img" aria-label="@title">
+                        @for (var idx = 0; idx < rows.Count; idx++)
+                        {
+                            var r = rows[idx];
+                            var pct = Math.Round((double)(r.Amount * 100m / maxRow), 1);
+                            <div class="sales-bar-row">
+                                <span class="sales-bar-label"><span class="sales-rank-tag">@(idx + 1)</span> @r.Label</span>
+                                <div class="sales-bar-track"><span class="sales-bar-fill sales-bar-fill--@barModifier" style="width:@pct.ToString("0.#", CultureInfo.InvariantCulture)%"></span></div>
+                                <strong class="sales-bar-val">@FormatCompactVnd(r.Amount)</strong>
+                            </div>
+                        }
+                    </div>
+                    <div class="admin-table" role="region" tabindex="0" aria-label="@title">
+                        <table class="av-table report-table">
+                            <thead>
+                                <tr>
+                                    <th>@T("Hạng", "Rank")</th>
+                                    <th>@subjectCol</th>
+                                    <th class="is-num">@countCol</th>
+                                    <th class="is-num">@T("Tổng tiền bán", "Sales amount")</th>
+                                    <th class="is-num">@T("Tỷ trọng", "Share")</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var idx = 0; idx < rows.Count; idx++)
+                                {
+                                    var r = rows[idx];
+                                    var share = denom > 0m ? (r.Amount * 100m / denom).ToString("0.0", vi) + "%" : "0%";
+                                    <tr>
+                                        <td><span class="destination-rank">@(idx + 1)</span></td>
+                                        <th>@r.Label</th>
+                                        <td class="is-num">@r.Count.ToString("N0", vi)</td>
+                                        <td class="is-num report-net-cell">@Money.Vnd(r.Amount)</td>
+                                        <td class="is-num">@share</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div></section>
+    }
+
+    @* Báo cáo khuyến mãi (Trái: biểu đồ, Phải: bảng số liệu) *@
+    <section class="av-card admin-card" id="stats-promotions"><div class="av-card__body admin-card__body">
+        <div class="report-card-head">
+            <div class="admin-card__head-main">
+                <h2 class="av-card__title">@T("Báo cáo hiệu quả khuyến mãi", "Promotion performance report")</h2>
+                <p class="av-caption">
+                    @Model.PeriodBadgeText · @Model.PeriodValue ·
+                    @T($"{Model.TotalPromotionUses:N0} lượt áp dụng · Tổng giảm {Money.Vnd(Model.TotalPromotionDiscount)} · Doanh thu đơn {Money.Vnd(Model.TotalPromotionRevenue)}",
+                       $"{Model.TotalPromotionUses:N0} uses · Total discount {Money.Vnd(Model.TotalPromotionDiscount)} · Order revenue {Money.Vnd(Model.TotalPromotionRevenue)}")
+                </p>
+            </div>
+            <div class="report-card-controls">
+                <nav class="report-quick-presets" aria-label="@T("Kỳ thống kê", "Period switch")">
+                    <a class="report-preset-chip @(Model.FilterMode == "thang" ? "is-active" : null)" href="@UrlWith(mode: "thang", month: nowVn.Month, year: nowVn.Year, fragment: "stats-promotions")">@T("Tháng", "Month")</a>
+                    <a class="report-preset-chip @(Model.FilterMode == "quy" ? "is-active" : null)" href="@UrlWith(mode: "quy", quarter: currentQuarter, year: nowVn.Year, fragment: "stats-promotions")">@T("Quý", "Quarter")</a>
+                    <a class="report-preset-chip @(Model.FilterMode == "nam" ? "is-active" : null)" href="@UrlWith(mode: "nam", year: nowVn.Year, fragment: "stats-promotions")">@T("Năm", "Year")</a>
+                </nav>
+                <nav class="report-quick-presets" aria-label="@T("Số dòng hiển thị", "Rows shown")">
+                    @foreach (var (limit, value, label) in new[] { (5,"5","Top 5"), (10,"10","Top 10"), (int.MaxValue,"all",T("Tất cả","All")) })
+                    {
+                        <a class="report-preset-chip @(limit == Model.DestinationLimit ? "is-active" : null)" href="@UrlWith(top: value, fragment: "stats-promotions")">@label</a>
+                    }
+                </nav>
+            </div>
+        </div>
+        @if (Model.PromotionReports.Count == 0)
+        {
+            <p class="report-empty-state report-empty-state--inline">@T("Chưa có đơn hàng áp dụng mã khuyến mãi trong kỳ đã chọn.", "No bookings used a promo code in this period.")</p>
+        }
+        else
+        {
+            var maxPromoDiscount = Math.Max(1m, Model.PromotionReports.Max(x => x.TotalDiscount));
+            <div class="sales-comparison">
+                <div class="sales-chart-panel" role="img" aria-label="@T("Biểu đồ tổng tiền giảm theo mã khuyến mãi", "Total discount by promo code chart")">
+                    @for (var idx = 0; idx < Model.PromotionReports.Count; idx++)
+                    {
+                        var item = Model.PromotionReports[idx];
+                        var pct = Math.Round((double)(item.TotalDiscount * 100m / maxPromoDiscount), 1);
+                        <div class="sales-bar-row">
+                            <span class="sales-bar-label"><span class="sales-rank-tag">@(idx + 1)</span> @item.Code · @item.Name</span>
+                            <div class="sales-bar-track"><span class="sales-bar-fill sales-bar-fill--refund" style="width:@pct.ToString("0.#", CultureInfo.InvariantCulture)%"></span></div>
+                            <strong class="sales-bar-val">@FormatCompactVnd(item.TotalDiscount)</strong>
+                        </div>
+                    }
+                </div>
+                <div class="admin-table" role="region" tabindex="0" aria-label="@T("Bảng báo cáo khuyến mãi", "Promotion report table")">
+                    <table class="av-table report-table">
+                        <thead>
+                            <tr>
+                                <th>@T("Mã / Tên ưu đãi", "Code / Offer")</th>
+                                <th>@T("Hình thức", "Rule")</th>
+                                <th class="is-num">@T("Lượt dùng", "Uses")</th>
+                                <th class="is-num">@T("Tổng tiền giảm", "Total discount")</th>
+                                <th class="is-num">@T("Doanh thu đơn", "Order revenue")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in Model.PromotionReports)
+                            {
+                                <tr>
+                                    <th><strong>@item.Code</strong><div class="av-caption">@item.Name</div></th>
+                                    <td>@item.DiscountRule</td>
+                                    <td class="is-num">@item.Uses.ToString("N0", vi)</td>
+                                    <td class="is-num report-neg">@Money.Vnd(item.TotalDiscount)</td>
+                                    <td class="is-num report-net-cell">@Money.Vnd(item.TotalRevenue)</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr class="manager-row--total">
+                                <th colspan="2">@T("Tổng cộng kỳ báo cáo", "Period total")</th>
+                                <td class="is-num">@Model.TotalPromotionUses.ToString("N0", vi)</td>
+                                <td class="is-num">@Money.Vnd(Model.TotalPromotionDiscount)</td>
+                                <td class="is-num report-net-cell">@Money.Vnd(Model.TotalPromotionRevenue)</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        }
+    </div></section>
+    @if (Model.PeriodBreakdowns.Count > 0)
+    {
+        <section class="av-card admin-card report-breakdown-card">
+            <div class="av-card__body admin-card__body">
+                <div class="report-card-head">
+                    <div class="admin-card__head-main">
+                        <h2 class="av-card__title">@Model.BreakdownTitle</h2>
+                        <span class="av-caption">@Model.BreakdownSubtitle</span>
+                    </div>
+                    <span class="report-count-badge">@Model.PeriodBreakdowns.Count @T("mốc thời gian", "periods")</span>
+                </div>
+
+                <div class="admin-table" role="region" tabindex="0" aria-label="@Model.BreakdownTitle">
+                    <table class="av-table report-table report-table--breakdown">
+                        <thead>
+                            <tr>
+                                <th scope="col">@T("Kỳ thống kê", "Sub-period")</th>
+                                <th scope="col">@T("Khoảng ngày", "Date range")</th>
+                                <th scope="col" class="is-num">@T("Vé đã xuất", "Tickets")</th>
+                                <th scope="col" class="is-num">@T("Doanh thu gộp", "Gross revenue")</th>
+                                <th scope="col" class="is-num">@T("Tiền đã hoàn", "Refunded")</th>
+                                <th scope="col" class="is-num">@T("Thu ròng", "Net revenue")</th>
+                                <th scope="col">@T("Tỷ trọng", "Share")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in Model.PeriodBreakdowns)
+                            {
+                                <tr class="@(item.IsCurrent ? "is-selected" : null)">
+                                    <th scope="row" class="manager-flight-name">
+                                        @if (!string.IsNullOrEmpty(item.DrillHref))
+                                        {
+                                            <a class="av-link" href="@item.DrillHref">
+                                                <span>@item.PeriodName</span>
+                                                @Html.Icon("chevron-right", 14)
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            @item.PeriodName
+                                        }
+                                    </th>
+                                    <td class="report-date-cell">@item.DateRange</td>
+                                    <td class="is-num">@item.Tickets.ToString("N0", vi)</td>
+                                    <td class="is-num">@Money.Vnd(item.GrossAmount)</td>
+                                    <td class="is-num @(item.RefundAmount > 0 ? "report-neg" : null)">@Money.Vnd(item.RefundAmount)</td>
+                                    <td class="is-num report-net-cell">@Money.Vnd(item.NetAmount)</td>
+                                    <td>
+                                        <div class="report-share-cell">
+                                            <div class="report-share-mini">
+                                                <span style="width:@item.SharePercent%"></span>
+                                            </div>
+                                            <span>@item.SharePercent%</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    }
+
+    <section class="av-card admin-card">
+        <div class="av-card__body admin-card__body">
+            <div class="report-card-head">
+                <div class="admin-card__head-main">
+                    <h2 class="av-card__title" id="report-destinations">@T("Địa điểm nổi bật", "Top destinations")</h2>
+                    <span class="av-caption">@T("Xếp hạng theo doanh thu gộp của các tuyến bay đến trong kỳ.", "Ranked by gross collections across inbound routes for this period.")</span>
+                </div>
+                <nav class="report-quick-presets" aria-label="@T("Số điểm đến hiển thị", "Number of destinations shown")">
+                    @foreach (var (limit, value, label) in new[] { (5, "5", "Top 5"), (10, "10", "Top 10"), (int.MaxValue, "all", T("Tất cả", "All")) })
+                    {
+                        <a class="report-preset-chip @(Model.DestinationLimit == limit ? "is-active" : null)"
+                           aria-current="@(Model.DestinationLimit == limit ? "true" : null)" href="@DestinationUrl(value)">@label</a>
+                    }
+                </nav>
+            </div>
+            @if (Model.TopDestinations.Count == 0)
+            {
+                <p class="report-empty-state report-empty-state--inline">@T("Chưa có doanh thu theo điểm đến với bộ lọc đã chọn.", "No destination revenue matches the selected filters.")</p>
+            }
+            else
+            {
+                <div class="admin-table destinations-table" role="region" tabindex="0" aria-labelledby="report-destinations">
+                    <table class="av-table report-table">
+                        <thead><tr>
+                            <th scope="col">@T("Hạng", "Rank")</th>
+                            <th scope="col">@T("Điểm đến", "Destination")</th>
+                            <th scope="col">@T("Tuyến bay đến", "Inbound routes")</th>
+                            <th scope="col" class="is-num">@T("Doanh thu gộp", "Gross revenue")</th>
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var destination in Model.TopDestinations)
+                        {
+                            <tr>
+                                <td><span class="destination-rank">@destination.Rank</span></td>
+                                <th scope="row">@destination.City <small class="destination-code">@destination.Airport</small></th>
+                                <td><div class="destination-routes">
+                                    @foreach (var route in destination.Routes.Split(", "))
+                                    {
+                                        <span>@route</span>
+                                    }
+                                </div></td>
+                                <td class="is-num"><strong>@destination.Gross</strong></td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="av-card admin-card">
+        <div class="av-card__body admin-card__body">
+            <div class="report-card-head">
+                <div class="admin-card__head-main">
+                    <h2 class="av-card__title">@Model.RoutesTitle</h2>
+                    <span class="av-caption">@Model.RoutesSubtitle</span>
+                </div>
+                <span class="report-count-badge">@routeCount @T("tuyến bay", "routes")</span>
+            </div>
+
+            @if (Model.Routes.Count == 0)
+            {
+                <div class="report-empty-state report-empty-state--inline">
+                    @Html.Icon("plane-takeoff", 22)
+                    <span>@T("Chưa phát sinh doanh thu tuyến bay nào trong kỳ báo cáo này.", "No route revenue recorded during this reporting period.")</span>
+                </div>
+            }
+            else
+            {
+                <div class="admin-table" role="region" tabindex="0" aria-label="@Model.RoutesTitle">
+                    <table class="av-table manager-table--reports report-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">@T("Tuyến bay", "Route")</th>
+                                <th scope="col" class="is-num">@T("Vé đã xuất", "Tickets issued")</th>
+                                <th scope="col" class="is-num">@T("Doanh thu gộp", "Gross revenue")</th>
+                                <th scope="col" class="is-num">@T("Tiền đã hoàn", "Refunds")</th>
+                                <th scope="col" class="is-num">@T("Doanh thu sau hoàn", "Net revenue")</th>
+                                <th scope="col">@T("Tỷ trọng", "Share")</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Model.Routes)
+                            {
+                                <tr class="@(row.IsTotal ? "manager-row--total" : null)">
+                                    <td class="manager-flight-name">@row.Route</td>
+                                    <td class="is-num">@row.Tickets</td>
+                                    <td class="is-num">@row.Gross</td>
+                                    <td class="is-num">@row.Refunded</td>
+                                    <td class="is-num report-net-cell">@row.Net</td>
+                                    <td>
+                                        @if (!row.IsTotal)
+                                        {
+                                            <div class="report-share-cell">
+                                                <div class="report-share-mini">
+                                                    <span style="width:@row.SharePercent%"></span>
+                                                </div>
+                                                <span>@row.SharePercent%</span>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span>100%</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
 
             <p class="av-caption admin-card__note">@Model.Note</p>
         </div>
     </section>
+
     <section class="av-card admin-card">
         <div class="av-card__body admin-card__body">
-            <h2 class="av-card__title" id="report-by-flight">@T("Doanh thu theo chuyến bay", "Revenue by flight")</h2>
+            <div class="report-card-head">
+                <div class="admin-card__head-main">
+                    <h2 class="av-card__title" id="report-by-flight">@T("Doanh thu theo chuyến bay", "Revenue by flight")</h2>
+                    <span class="av-caption">@T("Chi tiết vé đã xuất, số tiền đã thu, đã hoàn và thu ròng từng chuyến", "Issued tickets, collected, refunded and net revenue per flight")</span>
+                </div>
+                <span class="report-count-badge">@Model.Flights.Count @T("chuyến bay", "flights")</span>
+            </div>
+
             @if (Model.Flights.Count == 0)
             {
-                <p class="av-caption">@T("Không có chuyến bay khớp kỳ báo cáo và bộ lọc.", "No flights match the reporting period and filters.")</p>
+                <div class="report-empty-state report-empty-state--inline">
+                    @Html.Icon("search", 22)
+                    <span>@T("Không có chuyến bay khớp kỳ báo cáo và bộ lọc.", "No flights match the reporting period and filters.")</span>
+                </div>
             }
             else
             {
                 <div class="admin-table" role="region" tabindex="0" aria-labelledby="report-by-flight">
-                    <table class="av-table manager-table--reports">
+                    <table class="av-table manager-table--reports report-table">
                         <thead>
                             <tr>
                                 <th scope="col">@T("Chuyến bay", "Flight")</th>
                                 <th scope="col">@T("Khởi hành (UTC+7)", "Departure (UTC+7)")</th>
                                 <th scope="col">@T("Tuyến bay", "Route")</th>
-                                <th scope="col">@T("Vé đã xuất", "Tickets issued")</th>
-                                <th scope="col">@T("Đã thu", "Collected")</th>
-                                <th scope="col">@T("Đã hoàn", "Refunded")</th>
-                                <th scope="col">@T("Thu ròng", "Net collections")</th>
+                                <th scope="col" class="is-num">@T("Vé đã xuất", "Tickets issued")</th>
+                                <th scope="col" class="is-num">@T("Đã thu", "Collected")</th>
+                                <th scope="col" class="is-num">@T("Đã hoàn", "Refunded")</th>
+                                <th scope="col" class="is-num">@T("Thu ròng", "Net collections")</th>
                             </tr>
                         </thead>
                         <tbody>
                             @foreach (var row in Model.Flights)
                             {
                                 <tr>
-                                    <th scope="row">@row.Flight</th>
-                                    <td>@row.Departure</td>
+                                    <th scope="row"><span class="report-flight-pill">@row.Flight</span></th>
+                                    <td class="report-date-cell">@row.Departure</td>
                                     <td>@row.Route</td>
-                                    <td>@row.Tickets</td>
-                                    <td>@row.Gross</td>
-                                    <td>@row.Refunded</td>
-                                    <td>@row.Net</td>
+                                    <td class="is-num">@row.Tickets</td>
+                                    <td class="is-num">@row.Gross</td>
+                                    <td class="is-num">@row.Refunded</td>
+                                    <td class="is-num report-net-cell">@row.Net</td>
                                 </tr>
                             }
                         </tbody>
@@ -221,3 +1223,7 @@
         </div>
     </section>
 </div>
+
+@section Scripts {
+    <script src="~/js/reports.js" asp-append-version="true"></script>
+}

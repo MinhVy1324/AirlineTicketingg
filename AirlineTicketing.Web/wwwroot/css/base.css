@@ -217,7 +217,8 @@ table {
   background: var(--av-divider);
 }
 
-.av-visually-hidden {
+.av-visually-hidden,
+.av-sr-only {
   position: absolute;
   width: 1px;
   height: 1px;

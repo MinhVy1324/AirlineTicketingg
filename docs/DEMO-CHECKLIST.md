@@ -63,7 +63,7 @@ Mức đáp ứng: **Đạt** = đủ để demo; **Đạt (mô phỏng)** = lu�
 | UC-08 Máy bay | `/admin/danh-muc?tab=tau-bay` | 8 tàu bay |
 | UC-09 Tuyến bay | `/admin/danh-muc?tab=tuyen-bay` | 28 tuyến hai chiều |
 | UC-10 Chuyến bay | `/quan-ly/lich-bay` | Lịch bay theo ngày, nhiều trạng thái |
-| UC-11 Đối soát thanh toán | `/quan-ly/thanh-toan-vnpay`, `/quan-ly/bao-cao` | Đặt chỗ chờ thanh toán, chứng từ và lịch sử giao dịch |
+| UC-11 Đối soát thanh toán | `/quan-ly/doi-soat-thanh-toan`, `/quan-ly/bao-cao` | Đặt chỗ chờ thanh toán, chứng từ và lịch sử giao dịch |
 | UC-12 Báo cáo doanh thu | `/quan-ly/bao-cao` | Booking nhiều trạng thái, thanh toán/hoàn tiền seed |
 
 ## 5. Chuẩn bị môi trường (trước buổi demo 15 phút)
@@ -106,7 +106,7 @@ Mức đáp ứng: **Đạt** = đủ để demo; **Đạt (mô phỏng)** = lu�
 
 - [ ] `/quan-ly` hiển thị KPI vận hành, cảnh báo và bảng chuyến hôm nay.
 - [ ] `/quan-ly/lich-bay`: lọc theo ngày, thêm/sửa chuyến, đổi giá, huỷ chuyến.
-- [ ] Tìm PNR trong `/quan-ly/dat-ve`, mở khoản thu tại `/quan-ly/thanh-toan-vnpay` và đối chiếu mã chứng từ cùng số tiền.
+- [ ] Tìm PNR trong `/quan-ly/dat-ve`, mở khoản thu tại `/quan-ly/doi-soat-thanh-toan` và đối chiếu mã chứng từ cùng số tiền.
 - [ ] `/quan-ly/doi-hoan`: duyệt báo giá đổi và kiểm tra trạng thái chờ khách xác nhận. Duyệt yêu cầu hoàn rồi chọn **Hoàn tất hoàn vé demo** trên đơn thanh toán mô phỏng. Kiểm tra yêu cầu đã hoàn tất và ghế đã được giải phóng.
 - [ ] **Biến động chuyến bay**: tạo vé mô phỏng cho một chuyến còn mở bán rồi đổi giờ hoặc hủy chuyến trên màn hình lịch bay. Kiểm tra thông báo trong Vé của tôi, email outbox và PDF tạm dừng. Với đổi giờ, thử chấp nhận lịch mới từ tài khoản khách. Với hủy chuyến, thử chuyển nhóm sang chuyến khác hoặc hoàn toàn bộ một đơn chưa bay.
 - [ ] `/quan-ly/bao-cao`: lọc theo kỳ, hãng, tuyến và số hiệu chuyến. Kiểm tra thu, hoàn, thu ròng và CSV.

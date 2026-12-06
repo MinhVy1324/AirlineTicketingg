@@ -79,15 +79,18 @@ public static class JourneyValidation
         return errors;
     }
 
+    public static string NormalizeName(string? name) =>
+        Regex.Replace(name?.Trim() ?? "", @"\s+", " ").ToUpperInvariant();
+
     public static void Normalize(JourneyBookingForm form)
     {
-        form.ContactName = form.ContactName?.Trim() ?? ""; form.Email = form.Email?.Trim().ToLowerInvariant() ?? "";
+        form.ContactName = NormalizeName(form.ContactName); form.Email = form.Email?.Trim().ToLowerInvariant() ?? "";
         form.Phone = form.Phone?.Trim() ?? "";
         foreach (var row in form.People)
         {
             var p = row.Person;
-            p.LastName = Regex.Replace(p.LastName?.Trim() ?? "", @"\s+", " ");
-            p.FirstName = Regex.Replace(p.FirstName?.Trim() ?? "", @"\s+", " ");
+            p.LastName = NormalizeName(p.LastName);
+            p.FirstName = NormalizeName(p.FirstName);
             p.Gender = p.Gender?.Trim() ?? ""; p.DateOfBirth = p.DateOfBirth?.Trim() ?? "";
             p.Nationality = p.Nationality?.Trim() ?? ""; p.IdentityNumber = p.IdentityNumber?.Trim().ToUpperInvariant() ?? "";
             row.Seats = row.Seats.Select(value => value?.Trim().ToUpperInvariant() ?? "").ToList();

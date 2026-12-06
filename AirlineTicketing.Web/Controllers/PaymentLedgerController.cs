@@ -7,31 +7,29 @@ using AirlineTicketing.Web.Infrastructure.Payments;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace AirlineTicketing.Web.Controllers;
 
-public sealed record VnpayManagerPage(
-    string? Merchant, string Tab, string Query, string Channel, string Status, string Day, int Page, int Pages,
+public sealed record PaymentLedgerPage(
+    string Tab, string Query, string Channel, string Status, string Day, int Page, int Pages,
     decimal Collected, decimal Refunded, int PendingCollections, int PendingRefunds,
     IReadOnlyList<ThanhToan> Payments, IReadOnlyList<HoanTien> Refunds, IReadOnlyList<ChungTuDoiSoat> Evidence,
     PaymentEvidenceForm? RejectedEvidence);
 
 public sealed record PaymentEvidenceForm(int Id, string? Receipt = null, string? Amount = null,
-    string? RefundNumber = null, string? Result = null, bool Confirmed = false, string? Field = null, string? Error = null);
+    bool Confirmed = false, string? Field = null, string? Error = null);
 
 [Authorize(Policy = "StaffOnly")]
-public sealed class VnpayManagerController(AppDbContext db, VnpayOperations operations,
-    PaymentReconciliationService reconciliation, IOptions<VnpayOptions> options) : Controller
+public sealed class PaymentLedgerController(AppDbContext db, PaymentReconciliationService reconciliation) : Controller
 {
     private const int PageSize = 15;
 
-    [HttpGet("/quan-ly/thanh-toan-vnpay")]
+    [HttpGet("/quan-ly/doi-soat-thanh-toan")]
     public async Task<IActionResult> Index(string? tab, string? q, string? kenh, string? trangThai, string? ngay, int trang, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         var activeTab = tab == "hoan" ? "hoan" : "thu";
-        var channel = kenh is "vnpay" or "qr" or "demo" or "other" ? kenh : "";
+        var channel = kenh is "qr" or "demo" or "other" ? kenh : "";
         var status = trangThai is "waiting" or "done" or "failed" ? trangThai : "";
         var query = (q ?? "").Trim().ToUpperInvariant();
         query = query[..Math.Min(query.Length, 100)];
@@ -39,10 +37,9 @@ public sealed class VnpayManagerController(AppDbContext db, VnpayOperations oper
         IQueryable<ThanhToan> payments = db.ThanhToans.AsNoTracking();
         payments = channel switch
         {
-            "vnpay" => payments.Where(p => p.NhaCungCap == VnpayOptions.Provider),
             "qr" => payments.Where(p => p.NhaCungCap == VietQr.Provider),
             "demo" => payments.Where(p => p.NhaCungCap == "DoiVe Demo" || p.NhaCungCap.StartsWith("Sandbox ")),
-            "other" => payments.Where(p => p.NhaCungCap != VnpayOptions.Provider && p.NhaCungCap != VietQr.Provider
+            "other" => payments.Where(p => p.NhaCungCap != VietQr.Provider
                 && p.NhaCungCap != "DoiVe Demo" && !p.NhaCungCap.StartsWith("Sandbox ")),
             _ => payments
         };
@@ -114,48 +111,33 @@ public sealed class VnpayManagerController(AppDbContext db, VnpayOperations oper
         if (rejected is not null
             && !paymentRows.Any(p => p.Id == rejected.Id && p.NhaCungCap == VietQr.Provider && p.TrangThai == TrangThaiThanhToan.ChoXuLy)
             && !refundRows.Any(r => r.Id == rejected.Id && r.TrangThai == TrangThaiHoanTien.ChoXuLy
-                && (r.NhaCungCap == VietQr.Provider || r.NhaCungCap == VnpayOptions.Provider && r.NgayGuiCongThanhToan.HasValue)))
+                && (r.NhaCungCap == VietQr.Provider || r.NhaCungCap == PaymentReconciliationService.RetiredProvider)))
         {
             TempData["PaymentMessage"] = rejected.Error;
             TempData["PaymentError"] = true;
             rejected = null;
         }
-        return View(new VnpayManagerPage(options.Value.Ready ? options.Value.MerchantCode : null, activeTab, query, channel,
+        return View(new PaymentLedgerPage(activeTab, query, channel,
             status, selectedDay, page, pages, collected, refunded, pendingCollections, pendingRefunds, paymentRows, refundRows, evidence, rejected));
     }
 
-    [HttpPost("/quan-ly/thanh-toan-vnpay/truy-van")]
-    [ValidateAntiForgeryToken]
-    public Task<IActionResult> Reconcile(int id, string? pnr, CancellationToken ct) =>
-        ApplyAsync(() => operations.ReconcileAsync(id, ct), "thu", pnr);
-
-    [HttpPost("/quan-ly/thanh-toan-vnpay/hoan")]
-    [ValidateAntiForgeryToken]
-    public Task<IActionResult> Refund(int id, string? reference, string? pnr, CancellationToken ct) =>
-        ApplyAsync(() => operations.SendRefundAsync(id, reference, Actor, ct), "hoan", pnr);
-
-    [HttpPost("/quan-ly/thanh-toan-vnpay/doi-soat-thu")]
+    [HttpPost("/quan-ly/doi-soat-thanh-toan/doi-soat-thu")]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> RecordCollection(int id, string? reference, string? receipt, string? amount, string? pnr,
         CancellationToken ct) =>
         ApplyAsync(() => reconciliation.RecordTransferAsync(id, reference, receipt, amount, Actor, ct), "thu", pnr,
             new(id, Limit(receipt, 64), Limit(amount, 24)));
 
-    [HttpPost("/quan-ly/thanh-toan-vnpay/doi-soat-hoan")]
+    [HttpPost("/quan-ly/doi-soat-thanh-toan/doi-soat-hoan")]
     [ValidateAntiForgeryToken]
     public Task<IActionResult> RecordRefund(int id, string? reference, string? receipt, string? amount,
-        string? refundNumber, string? result, bool confirmed, string? pnr, CancellationToken ct) =>
+        string? result, bool confirmed, string? pnr, CancellationToken ct) =>
         ApplyAsync(() =>
         {
-            if (!confirmed || result is not ("success" or "failed"))
-                throw new VnpayApiException("Chọn kết quả cuối và xác nhận đã kiểm tra chứng từ của lệnh hoàn.");
-            return reconciliation.RecordRefundAsync(id, reference, receipt, amount, refundNumber?.Trim(), result == "success", Actor, ct);
-        }, "hoan", pnr, new(id, Limit(receipt, 64), Limit(amount, 24), Limit(refundNumber, 15), Limit(result, 8), confirmed));
-
-    [HttpPost("/quan-ly/thanh-toan-vnpay/lap-lai-lenh-hoan")]
-    [ValidateAntiForgeryToken]
-    public Task<IActionResult> PrepareRetry(int id, string? reference, string? pnr, CancellationToken ct) =>
-        ApplyAsync(() => reconciliation.PrepareRefundRetryAsync(id, reference, Actor, ct), "hoan", pnr);
+            if (!confirmed || result != "success")
+                throw new ReconciliationException("Xác nhận đã kiểm tra chứng từ chuyển trả của lệnh hoàn.");
+            return reconciliation.RecordRefundAsync(id, reference, receipt, amount, Actor, ct);
+        }, "hoan", pnr, new(id, Limit(receipt, 64), Limit(amount, 24), confirmed));
 
     private string Actor => User.TaiKhoanId() is int staffId ? $"Staff-{staffId}" : User.DisplayName();
 
@@ -165,7 +147,7 @@ public sealed class VnpayManagerController(AppDbContext db, VnpayOperations oper
     {
         string? fragment = null;
         try { TempData["PaymentMessage"] = await operation(); }
-        catch (VnpayApiException ex)
+        catch (ReconciliationException ex)
         {
             if (form is null)
             {

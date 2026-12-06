@@ -44,7 +44,7 @@ public sealed class JourneyBookingBuilder(AppDbContext db, CauHinhHeThongBUS pol
         for (var leg = 0; leg < flights.Count; leg++)
         {
             var flight = flights[leg];
-            var map = await FlightServices.ChuyenBay(db).LaySoDoGheAsync(flight.Id, ct);
+            var map = await FlightServices.ChuyenBay(db).LaySoDoGheAsync(flight.Id, cabin.Code, ct);
             var ownSeats = own?.Ves.Where(ticket => ticket.ChuyenBayId == flight.Id && ticket.TrangThai == TrangThaiVe.TamGiu)
                 .Select(ticket => ticket.SoGhe).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var rows = SeatMapPresentation.Build(map, ownSeats: ownSeats);
@@ -84,9 +84,9 @@ public sealed class JourneyBookingBuilder(AppDbContext db, CauHinhHeThongBUS pol
         foreach (var ticket in ordered)
         {
             var flight = ticket.ChuyenBay;
-            var companion = ticket.NguoiDiKemId.HasValue ? ordered.FirstOrDefault(x => x.HanhKhachId == ticket.NguoiDiKemId)?.HanhKhach.HoTen : null;
+            var companion = ticket.NguoiDiKemId.HasValue ? ordered.FirstOrDefault(x => x.HanhKhachId == ticket.NguoiDiKemId)?.HanhKhach.HoTen.ToUpperInvariant() : null;
             var seat = ticket.LoaiHanhKhach == LoaiHanhKhach.EmBe ? "Đi cùng " + (companion ?? "người lớn") : ticket.SoGhe;
-            rows.Add(new(ticket.HanhKhach.HoTen, JourneyRules.TypeName(ticket.LoaiHanhKhach), flight.SoHieu,
+            rows.Add(new(ticket.HanhKhach.HoTen.ToUpperInvariant(), JourneyRules.TypeName(ticket.LoaiHanhKhach), flight.SoHieu,
                 $"{flight.TuyenBay.SanBayDi.MaSanBay} → {flight.TuyenBay.SanBayDen.MaSanBay}",
                 $"{FlightMapping.ToVietnamTime(flight.GioKhoiHanh):dd/MM/yyyy HH:mm}", CabinOf(ticket.HangVe).Name,
                 seat, ticket.LoaiHanhKhach == LoaiHanhKhach.EmBe ? "Không có hành lý riêng" : $"{ticket.HanhLyXachTayKg} kg xách tay + {ticket.HanhLyKyGuiKg} kg ký gửi",

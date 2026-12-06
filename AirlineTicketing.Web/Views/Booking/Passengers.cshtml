@@ -34,22 +34,42 @@
         <div class="booking-main">
             <section class="av-card passenger-block">
                 <div class="passenger-block__head">
-                    <h2 class="passenger-block__title">@T("Hành khách 1 · Người lớn", "Passenger 1 · Adult")</h2>
-                    <span class="av-caption">@T("Từ 12 tuổi tại ngày bay", "Aged 12 or older on the flight date")</span>
+                    <div>
+                        <h2 class="passenger-block__title">@T("Hành khách 1 · Người lớn", "Passenger 1 · Adult")</h2>
+                        <span class="av-caption">@T("Từ 12 tuổi tại ngày bay", "Aged 12 or older on the flight date")</span>
+                    </div>
+                    @if (Model.AccountAutofill is { } autofill)
+                    {
+                        <button type="button"
+                                class="av-btn av-btn--outline av-btn--sm"
+                                data-account-autofill="legacy"
+                                data-contact-name="@autofill.ContactName"
+                                data-last-name="@autofill.LegacyLastName"
+                                data-first-name="@autofill.LegacyFirstName"
+                                data-dob="@autofill.DateOfBirth"
+                                data-gender="@autofill.Gender"
+                                data-nationality="@autofill.Nationality"
+                                data-id-number="@autofill.IdentityNumber"
+                                data-email="@autofill.Email"
+                                data-phone="@autofill.Phone">
+                            @Html.Icon("user", 15)
+                            <span>@T("Điền nhanh từ tài khoản", "Quick fill from account")</span>
+                        </button>
+                    }
                 </div>
 
                 <div class="form-grid form-grid--3">
                     <label class="av-field">
                         <span class="av-label">@T("Họ", "Surname") <span class="req">*</span></span>
                         <span class="av-control">
-                            <input id="lastName" type="text" name="lastName" value="@Model.Passenger.LastName" autocomplete="family-name" maxlength="70" required aria-invalid="@(Model.ErrorFor("lastName") is not null ? "true" : "false")" />
+                            <input id="lastName" type="text" name="lastName" data-booking-name autocapitalize="characters" value="@Model.Passenger.LastName" autocomplete="family-name" maxlength="70" required aria-invalid="@(Model.ErrorFor("lastName") is not null ? "true" : "false")" />
                         </span>
                         <span class="av-field__error">@BookingUiText.Text(Model.ErrorFor("lastName"))</span>
                     </label>
                     <label class="av-field">
                         <span class="av-label">@T("Tên đệm và tên", "Middle and given names") <span class="req">*</span></span>
                         <span class="av-control">
-                            <input id="firstName" type="text" name="firstName" value="@Model.Passenger.FirstName" autocomplete="given-name" maxlength="70" required aria-invalid="@(Model.ErrorFor("firstName") is not null ? "true" : "false")" />
+                            <input id="firstName" type="text" name="firstName" data-booking-name autocapitalize="characters" value="@Model.Passenger.FirstName" autocomplete="given-name" maxlength="70" required aria-invalid="@(Model.ErrorFor("firstName") is not null ? "true" : "false")" />
                         </span>
                     </label>
                     <label class="av-field">

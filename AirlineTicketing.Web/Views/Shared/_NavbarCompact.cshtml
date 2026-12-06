@@ -1,5 +1,21 @@
 @{
-    var nav = ViewData["Nav"] as string ?? "lookup";
+    var path = Context.Request.Path.Value ?? string.Empty;
+    var nav = ViewData["Nav"] as string;
+    if (string.IsNullOrWhiteSpace(nav))
+    {
+        if (path == "/" || path.StartsWith("/chuyen-bay", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/dat-ve", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("/quay-ve", StringComparison.OrdinalIgnoreCase))
+            nav = "book";
+        else if (path.StartsWith("/tra-cuu", StringComparison.OrdinalIgnoreCase))
+            nav = "lookup";
+        else if (path.StartsWith("/khuyen-mai", StringComparison.OrdinalIgnoreCase))
+            nav = "offers";
+        else if (path.StartsWith("/gioi-thieu", StringComparison.OrdinalIgnoreCase))
+            nav = "about";
+        else
+            nav = string.Empty;
+    }
     string Active(string key) => nav == key ? "is-active" : string.Empty;
 }
 <header class="av-nav">
@@ -12,16 +28,16 @@
         <nav class="av-nav__menu" aria-label="@T("Điều hướng chính", "Main navigation")">
             <a class="av-nav__link @Active("book")" href="/" aria-current="@(nav == "book" ? "page" : null)">@T("Đặt vé", "Book")</a>
             <a class="av-nav__link @Active("lookup")" href="/tra-cuu" aria-current="@(nav == "lookup" ? "page" : null)">@T("Tra cứu đặt chỗ", "Look up a booking")</a>
-            <a class="av-nav__link @Active("offers")" href="/khuyen-mai">@T("Ưu đãi", "Offers")</a>
-            <a class="av-nav__link @Active("about")" asp-controller="Home" asp-action="About" aria-current="@(nav == "about" ? "page" : null)">@T("Giới thiệu", "About")</a>
-            <a class="av-nav__link" asp-controller="Home" asp-action="About" asp-fragment="ho-tro">@T("Trợ giúp", "Help")</a>
+            <a class="av-nav__link @Active("offers")" href="/khuyen-mai" aria-current="@(nav == "offers" ? "page" : null)">@T("Ưu đãi", "Offers")</a>
+            <a class="av-nav__link @Active("about")" asp-controller="Home" asp-action="About" data-nav-key="about" aria-current="@(nav == "about" ? "page" : null)">@T("Giới thiệu", "About")</a>
+            <a class="av-nav__link" asp-controller="Home" asp-action="About" asp-fragment="ho-tro" data-nav-key="help">@T("Trợ giúp", "Help")</a>
         </nav>
 
         <div class="av-nav__aside">
             <partial name="_LanguageSwitcher" />
             @if (User.Identity?.IsAuthenticated == true)
             {
-                <a class="av-nav__user" href="@(User.IsInRole(AppRoles.KhachHang) ? "/ho-so" : "/ve-cua-toi")" aria-label="@User.DisplayName()"><span class="av-avatar" aria-hidden="true">@Html.Icon("user", 16)</span><span>@User.DisplayName()</span></a>
+                <a class="av-nav__user" href="@(User.IsInRole(AppRoles.KhachHang) ? "/ho-so" : AppRoles.HomePathFor(User))" aria-label="@User.DisplayName()"><span class="av-avatar" aria-hidden="true">@Html.Icon("user", 16)</span><span>@User.DisplayName()</span></a>
                 <a class="av-btn av-btn--outline av-btn--sm" href="/dang-xuat">@T("Đăng xuất", "Sign out")</a>
             }
             else

@@ -26,7 +26,10 @@ Kiểm tra nhanh: `http://127.0.0.1:8080/health/database` phải trả `status: 
 | Vai trò | Tên đăng nhập | Mật khẩu | Vào thẳng |
 |---|---|---|---|
 | Admin | `admin` | `123456` | `/admin` |
-| Manager | `manager` | `123456` | `/quan-ly` |
+| Manager vận hành | `manager` | `123456` | `/quan-ly` |
+| Manager khuyến mãi | `manager.khuyenmai` | `Demo-UuDai-2026` | `/quan-ly/khuyen-mai` |
+| Manager khách hàng | `manager.khachhang` | `Demo-KhachHang-2026` | `/quan-ly/khach-hang` |
+| Staff bán vé | `staff` | `Demo-QuayVe-2026` | `/quay-ve` |
 | Khách hàng | `minhanh` | `123456` | `/ve-cua-toi` |
 
 Đổi mật khẩu/ thêm tài khoản trong trang **Admin → Tài khoản** sau khi đăng nhập. Đây là tài khoản seed cho môi trường phát triển, **không dùng cho production**.
@@ -57,7 +60,7 @@ Compose tự truyền `ConnectionStrings__DefaultConnection` vào container (gh�
 ## Vé điện tử, email và cấu hình hệ thống
 
 - **Gửi email:** mặc định `Email:Enabled=false` nên hệ thống ghi email `.eml` (kèm PDF vé) vào `App_Data/outbox` trong container thay vì gửi thật. Xem hộp thư demo bằng `docker compose cp web:/app/App_Data/outbox/. ./outbox/`. Muốn gửi SMTP thật, đặt `Email__Enabled=true`, `Email__Host`, `Email__Port`, `Email__UserName`, `Email__Password` (hoặc section `Email` trong `appsettings.Development.json` local — không commit mật khẩu).
-- **Liên kết tài khoản:** email đăng ký và đặt lại mật khẩu dùng cùng hộp thư. Mở thư mới tương ứng trong outbox để lấy liên kết và hoàn tất trong 30 phút. Nếu web chạy ở địa chỉ khác `http://127.0.0.1:8080`, đặt `Auth__PublicBaseUrl` thành địa chỉ khách mở được.
+- **Đăng ký và khôi phục mật khẩu.** Khách đăng ký bằng tên đăng nhập và mật khẩu, đăng nhập ngay rồi bổ sung Gmail trong hồ sơ. Tại `/quen-mat-khau`, nhập Gmail, mở thư giả lập của địa chỉ đó và nhập mã 8 chữ số trong 10 phút. Hộp thoại hiển thị mật khẩu mới, đồng thời một thư gửi lại mật khẩu vào cùng hộp thư. Nếu nhiều tài khoản dùng chung Gmail, nhập thêm tên đăng nhập. Trong Docker có nhiều web cùng xử lý hàng đợi, thư có thể nằm ở `/app/App_Data/outbox` của bất kỳ container web nào. Tài khoản cũ dùng email ngoài Gmail tiếp tục nhận liên kết đặt lại qua địa chỉ đăng nhập.
 - **Tải vé:** khách vừa đặt vé có thể tải ngay tại `/ve/{PNR}/pdf`; chủ vé đã đăng nhập xem trong **Vé của tôi**; Admin/Manager tải được mọi vé đã xác nhận. Nút "Gửi lại email" giới hạn 3 lần/5 phút mỗi IP (`Auth:ResendPermitLimit`, `Auth:ResendWindowSeconds`).
 - **Thời hạn giữ chỗ:** job nền quét mỗi `Booking:ExpirySweepSeconds` giây (mặc định 60, kẹp 15–3600) và giải phóng các đặt chỗ quá `booking.hold_minutes`.
 - **Cấu hình nghiệp vụ:** phí dịch vụ, thuế, phí đổi/hoàn, hotline và email hỗ trợ đọc từ bảng `CauHinhHeThongs`; Admin sửa tại **Admin → Cấu hình**. Giá trị mặc định trùng seed trong `ChinhSachDatVe`.

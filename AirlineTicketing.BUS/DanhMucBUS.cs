@@ -215,7 +215,10 @@ public sealed class DanhMucBUS(
                 TenMayBay = ten,
                 HangSanXuat = hang,
                 SoGhe = dto.SoGhe,
-                DangHoatDong = dto.DangHoatDong
+                DangHoatDong = dto.DangHoatDong,
+                GheThuongGia = dto.GheThuongGia is null
+                    ? null
+                    : AircraftSeatLayout.NormalizeForStorage(dto.GheThuongGia, dto.SoGhe)
             }, cancellationToken);
         }
         else
@@ -241,6 +244,10 @@ public sealed class DanhMucBUS(
             entity.HangSanXuat = hang;
             entity.SoGhe = dto.SoGhe;
             entity.DangHoatDong = dto.DangHoatDong;
+            if (dto.GheThuongGia is not null)
+            {
+                entity.GheThuongGia = AircraftSeatLayout.NormalizeForStorage(dto.GheThuongGia, dto.SoGhe);
+            }
             mayBayDAL.Update(entity);
         }
 
@@ -354,7 +361,9 @@ public sealed class DanhMucBUS(
         TenMayBay = entity.TenMayBay,
         HangSanXuat = entity.HangSanXuat,
         SoGhe = entity.SoGhe,
-        DangHoatDong = entity.DangHoatDong
+        DangHoatDong = entity.DangHoatDong,
+        GheThuongGia = entity.GheThuongGia,
+        SoGheThuongGia = AircraftSeatLayout.CountBusinessSeats(entity.GheThuongGia, entity.SoGhe)
     };
 
     private static TuyenBayDTO Map(TuyenBay entity) => new()

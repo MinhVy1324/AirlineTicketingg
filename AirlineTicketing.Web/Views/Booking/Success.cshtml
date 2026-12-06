@@ -156,9 +156,9 @@
                 <span>@T("Gửi lại vé qua email", "Resend ticket by email")</span>
             </button>
         </form>
-        <a class="av-btn av-btn--outline" href="/ve-cua-toi">
+        <a class="av-btn av-btn--outline" href="@(User.CanSellAtCounter() ? "/quay-ve" : "/ve-cua-toi")">
             @Html.Icon("ticket", 17)
-            <span>@T("Xem đặt chỗ của tôi", "View my booking")</span>
+            <span>@(User.CanSellAtCounter() ? T("Bán vé tiếp theo", "Start next sale") : T("Xem đặt chỗ của tôi", "View my booking"))</span>
         </a>
         <a class="av-btn av-btn--outline" href="/">@T("Về trang chủ", "Back to home")</a>
     </div>

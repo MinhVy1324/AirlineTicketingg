@@ -21,7 +21,7 @@
             <partial name="_JourneySummary" model="Model.Journey" />
             <div class="av-card passenger-block"><p>@T("Thanh toán:", "Payment:") @BookingUiText.Text(Model.PaymentDisplayText) · @Model.TransactionCode</p><p>@T("Ngày thanh toán:", "Paid at:") @BookingUiText.DateTimeText(Model.PaidAtText)</p>
                 <a class="av-btn av-btn--primary" href="/ve/@Model.Pnr/pdf" data-feedback-download>@T("Tải vé điện tử PDF", "Download e-ticket PDF")</a>
-                <a class="av-btn av-btn--secondary" href="/ve-cua-toi">@T("Vé của tôi", "My tickets")</a>
+                <a class="av-btn av-btn--secondary" href="@(User.CanSellAtCounter() ? "/quay-ve" : "/ve-cua-toi")">@(User.CanSellAtCounter() ? T("Bán vé tiếp theo", "Start next sale") : T("Vé của tôi", "My tickets"))</a>
                 <form method="post" action="/ve/@Model.Pnr/gui-lai-email">
                     @Html.AntiForgeryToken()
                     <input type="hidden" name="quayLai" value="/dat-ve/thanh-cong?pnr=@Model.Pnr" />

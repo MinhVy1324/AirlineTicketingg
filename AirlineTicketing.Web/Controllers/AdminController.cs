@@ -1,3 +1,4 @@
+using System.Globalization;
 using AirlineTicketing.BUS;
 using AirlineTicketing.DAL;
 using AirlineTicketing.Domain;
@@ -14,25 +15,152 @@ namespace AirlineTicketing.Web.Controllers;
 public class AdminController(AppDbContext db) : Controller
 {
     private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
+    private static readonly CultureInfo ViCulture = CultureInfo.GetCultureInfo("vi-VN");
 
     [HttpGet("/admin")]
-    public async Task<IActionResult> Index(CancellationToken ct)
+    public async Task<IActionResult> Index(
+        string? cheDo,
+        int? thang,
+        int? quy,
+        int? nam,
+        CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
-        var monthStart = new DateTimeOffset(now.Year, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
-        var gross = await db.ThanhToans.Where(t => t.TrangThai == TrangThaiThanhToan.ThanhCong && t.NgayTao >= monthStart).SumAsync(t => (decimal?)t.SoTien, ct) ?? 0m;
-        var tickets = await db.Ves.CountAsync(v => v.TrangThai == TrangThaiVe.DaPhatHanh && v.NgayPhatHanh >= monthStart, ct);
+        var nowVn = now.ToOffset(Vn);
+        var mode = cheDo?.Trim().ToLowerInvariant() switch
+        {
+            "quy" or "quarter" => "quy",
+            "nam" or "year" => "nam",
+            _ => "thang"
+        };
+
+        var selectedYear = nam is >= 2 and <= 9998 ? nam.Value : nowVn.Year;
+        var selectedMonth = thang is >= 1 and <= 12 ? thang.Value : nowVn.Month;
+        var selectedQuarter = quy is >= 1 and <= 4 ? quy.Value : ((nowVn.Month - 1) / 3) + 1;
+
+        DateTimeOffset from;
+        DateTimeOffset to;
+        DateTimeOffset prevFrom;
+        DateTimeOffset trendStart;
+        DateTimeOffset trendEnd;
+        string periodText;
+        string periodLabel;
+        string revenueTitle;
+        string revenueSubtitle;
+        string reportHref;
+
+        var buckets = new List<(string Label, DateTimeOffset From, DateTimeOffset To, bool IsCurrent)>();
+
+        if (mode == "nam")
+        {
+            from = new DateTimeOffset(selectedYear, 1, 1, 0, 0, 0, Vn);
+            to = from.AddYears(1);
+            prevFrom = from.AddYears(-1);
+            trendStart = from;
+            trendEnd = to;
+            periodText = T($"Năm {selectedYear}", $"Year {selectedYear}");
+            periodLabel = T("năm", "year");
+            revenueTitle = T($"Doanh thu 12 tháng năm {selectedYear}", $"Monthly revenue ({selectedYear})");
+            revenueSubtitle = T($"Tháng 01–12/{selectedYear} · Doanh thu gộp", $"Jan–Dec {selectedYear} · Gross revenue");
+            reportHref = $"/quan-ly/bao-cao?cheDo=nam&nam={selectedYear}";
+            for (var m = 1; m <= 12; m++)
+            {
+                var mStart = new DateTimeOffset(selectedYear, m, 1, 0, 0, 0, Vn);
+                buckets.Add(($"T{m:00}", mStart, mStart.AddMonths(1), selectedYear == nowVn.Year && m == nowVn.Month));
+            }
+        }
+        else if (mode == "quy")
+        {
+            var startMonth = (selectedQuarter - 1) * 3 + 1;
+            from = new DateTimeOffset(selectedYear, startMonth, 1, 0, 0, 0, Vn);
+            to = from.AddMonths(3);
+            prevFrom = from.AddMonths(-3);
+            trendStart = new DateTimeOffset(selectedYear, 1, 1, 0, 0, 0, Vn);
+            trendEnd = trendStart.AddYears(1);
+            periodText = T($"Quý {selectedQuarter}/{selectedYear}", $"Q{selectedQuarter}/{selectedYear}");
+            periodLabel = T("quý", "quarter");
+            revenueTitle = T($"Doanh thu 4 quý năm {selectedYear}", $"Quarterly revenue ({selectedYear})");
+            revenueSubtitle = T($"Quý 1–Quý 4/{selectedYear} · Đang chọn Quý {selectedQuarter}", $"Q1–Q4/{selectedYear} · Active Q{selectedQuarter}");
+            reportHref = $"/quan-ly/bao-cao?cheDo=quy&quy={selectedQuarter}&nam={selectedYear}";
+            for (var q = 1; q <= 4; q++)
+            {
+                var qStart = new DateTimeOffset(selectedYear, (q - 1) * 3 + 1, 1, 0, 0, 0, Vn);
+                buckets.Add(($"Q{q}", qStart, qStart.AddMonths(3), q == selectedQuarter));
+            }
+        }
+        else
+        {
+            from = new DateTimeOffset(selectedYear, selectedMonth, 1, 0, 0, 0, Vn);
+            to = from.AddMonths(1);
+            prevFrom = from.AddMonths(-1);
+            trendStart = from.AddMonths(-5);
+            trendEnd = to;
+            periodText = T($"Tháng {selectedMonth:00}/{selectedYear}", $"Month {selectedMonth:00}/{selectedYear}");
+            periodLabel = T("tháng", "month");
+            revenueTitle = T("Doanh thu theo tháng", "Monthly revenue");
+            revenueSubtitle = T($"Tháng {trendStart:MM/yyyy}–{from:MM/yyyy} · Doanh thu gộp", $"{trendStart:MM/yyyy}–{from:MM/yyyy} · Gross revenue");
+            reportHref = $"/quan-ly/bao-cao?cheDo=thang&thang={selectedMonth}&nam={selectedYear}";
+            for (var offset = 0; offset < 6; offset++)
+            {
+                var mStart = trendStart.AddMonths(offset);
+                buckets.Add(($"T{mStart:MM}", mStart, mStart.AddMonths(1), mStart == from));
+            }
+        }
+
+        var report = await new ThongKeBUS(db).LayBaoCaoAsync(from, to, prevFrom, trendStart, trendEnd, null, null, null, ct);
         var activeAccounts = await db.TaiKhoans.CountAsync(a => a.TrangThai == TrangThaiTaiKhoan.HoatDong, ct);
         var recent = await db.NhatKyHoatDongs.AsNoTracking().OrderByDescending(n => n.ThoiGian).Take(6).ToListAsync(ct);
 
+        var bucketAmounts = buckets.Select(b => (
+            b.Label,
+            b.IsCurrent,
+            Amount: report.XuHuongThu.Where(x => x.GhiNhanLuc >= b.From && x.GhiNhanLuc < b.To).Sum(x => x.SoTien)
+        )).ToArray();
+
+        var maxAmount = bucketAmounts.Length == 0 ? 0m : bucketAmounts.Max(b => b.Amount);
+        decimal scale = 1m;
+        string unitLabel = "VND";
+        if (maxAmount >= 1_000_000_000m)
+        {
+            scale = 1_000_000_000m;
+            unitLabel = T("tỷ VND", "billion VND");
+        }
+        else if (maxAmount >= 1_000_000m)
+        {
+            scale = 1_000_000m;
+            unitLabel = T("triệu VND", "million VND");
+        }
+        else if (maxAmount >= 1_000m)
+        {
+            scale = 1_000m;
+            unitLabel = T("nghìn VND", "thousand VND");
+        }
+
+        var minYear = Math.Min(nowVn.Year - 4, selectedYear);
+        var maxYear = Math.Max(nowVn.Year + 1, selectedYear);
+
         return View(new AdminOverviewViewModel
         {
-            StatusMeta = T($"Cập nhật {now.ToOffset(Vn):HH:mm}, {now.ToOffset(Vn):dd/MM/yyyy} (dữ liệu thực)", $"Updated at {now.ToOffset(Vn):HH:mm} on {now.ToOffset(Vn):dd/MM/yyyy} (live data)"),
-            PeriodText = $"{monthStart:MM/yyyy}",
+            StatusMeta = T($"Cập nhật {nowVn:HH:mm}, {nowVn:dd/MM/yyyy} (dữ liệu thực)", $"Updated at {nowVn:HH:mm} on {nowVn:dd/MM/yyyy} (live data)"),
+            PeriodText = periodText,
+            FilterMode = mode,
+            SelectedMonth = selectedMonth,
+            SelectedQuarter = selectedQuarter,
+            SelectedYear = selectedYear,
+            MonthOptions = Enumerable.Range(1, 12)
+                .Select(m => new ManagerSelectOption(m.ToString(CultureInfo.InvariantCulture), T($"Tháng {m:00}", $"Month {m:00}"), m == selectedMonth))
+                .ToArray(),
+            QuarterOptions = Enumerable.Range(1, 4)
+                .Select(q => new ManagerSelectOption(q.ToString(CultureInfo.InvariantCulture), T($"Quý {q} (T{(q - 1) * 3 + 1}–T{q * 3})", $"Q{q}"), q == selectedQuarter))
+                .ToArray(),
+            YearOptions = Enumerable.Range(minYear, maxYear - minYear + 1)
+                .Reverse()
+                .Select(y => new ManagerSelectOption(y.ToString(CultureInfo.InvariantCulture), T($"Năm {y}", $"{y}"), y == selectedYear))
+                .ToArray(),
             Kpis = new[]
             {
-                new AdminKpi(T("Doanh thu gộp (tháng)", "Gross revenue (month)"), Money.Vnd(gross), T("Thanh toán thành công (DB)", "Successful payments in database"), "success", "chart"),
-                new AdminKpi(T("Vé đã xuất (tháng)", "Tickets issued (month)"), tickets.ToString("N0"), T("Theo NgayPhatHanh", "By issue date"), "success", "ticket"),
+                new AdminKpi(T($"Doanh thu gộp ({periodLabel})", $"Gross revenue ({periodLabel})"), Money.Vnd(report.DaThu), T($"Thu ròng: {Money.Vnd(report.ThuRong)}", $"Net revenue: {Money.Vnd(report.ThuRong)}"), report.ThuRong >= 0 ? "success" : "warning", "chart"),
+                new AdminKpi(T($"Vé đã xuất ({periodLabel})", $"Tickets issued ({periodLabel})"), report.VeDaXuat.ToString("N0"), T($"Kỳ trước: {report.VeDaXuatKyTruoc:N0} vé", $"Previous: {report.VeDaXuatKyTruoc:N0} tickets"), "success", "ticket"),
                 new AdminKpi(T("Tài khoản hoạt động", "Active accounts"), activeAccounts.ToString("N0"), T("Từ bảng TaiKhoans", "From account records"), "info", "users"),
                 new AdminKpi(T("Chuyến bay trong hệ thống", "Flights in system"), (await db.ChuyenBays.CountAsync(ct)).ToString("N0"), T("Tổng bản ghi", "Total records"), "success", "activity")
             },
@@ -42,7 +170,7 @@ public class AdminController(AppDbContext db) : Controller
                 n.KetQua.ToString(), n.KetQua == KetQuaNhatKy.ThanhCong ? "success" : "danger")).ToList(),
             Attention = new[]
             {
-                new AdminAttentionItem("alert", T("Dữ liệu đang lấy từ cơ sở dữ liệu", "Database connection"), T("Các trang admin hiển thị số liệu thực từ PostgreSQL.", "The admin dashboard uses live PostgreSQL data."), "info", T("Xem nhật ký", "View log"), "/admin/nhat-ky")
+                new AdminAttentionItem("alert", T("Dữ liệu đang lấy từ cơ sở dữ liệu", "Database connection"), T("Các trang admin hiển thị số liệu thực từ PostgreSQL.", "The admin dashboard uses live PostgreSQL data."), "info", T("Xem báo cáo chi tiết", "View detailed reports"), reportHref)
             },
             Health = new[]
             {
@@ -50,25 +178,52 @@ public class AdminController(AppDbContext db) : Controller
                 new AdminHealthRow(T("Tài khoản seed", "Demo accounts"), activeAccounts > 0 ? T("Có dữ liệu", "Available") : T("Chưa có dữ liệu", "No data")),
                 new AdminHealthRow(T("Nhật ký", "Log"), recent.Count > 0 ? T("Có bản ghi", "Entries available") : T("Chưa có bản ghi", "No entries"))
             },
-            Revenue = Array.Empty<AdminRevenuePoint>()
+            RevenueTitle = revenueTitle,
+            RevenueSubtitle = revenueSubtitle,
+            RevenueLinkText = T("Xem báo cáo chi tiết", "View detailed reports"),
+            RevenueLinkHref = reportHref,
+            ChartUnitText = $"{T("Đơn vị:", "Unit:")} {unitLabel}",
+            Revenue = bucketAmounts.Select(b =>
+            {
+                var scaled = b.Amount / scale;
+                var valueText = scale >= 1_000_000m
+                    ? scaled.ToString("0.##", ViCulture)
+                    : scaled.ToString("N0", ViCulture);
+                return new AdminRevenuePoint(b.Label, valueText, scaled, b.IsCurrent);
+            }).ToArray()
         });
     }
 
     private async Task<AdminAccountsViewModel> BuildAccountsVmAsync(int? id, CancellationToken ct, bool showLock = false, bool showForm = false, AdminAccountFormViewModel? form = null, string? msg = null, string tone = "info")
     {
-        var list = await db.TaiKhoans.AsNoTracking().OrderByDescending(a => a.NgayTao).Take(200).ToListAsync(ct);
-        var selected = id.HasValue ? list.FirstOrDefault(a => a.Id == id.Value) ?? list.FirstOrDefault() : list.FirstOrDefault();
-        var rows = list.Select(a => new AdminAccountRow(
-            a.HoTen, a.Email, a.VaiTro.ToString(),
+        var query = db.TaiKhoans.AsNoTracking();
+        var search = Request.Query["q"].ToString().Trim().ToLowerInvariant();
+        if (search.Length != 0)
+            query = query.Where(a => a.HoTen.ToLower().Contains(search) || a.TenDangNhap.ToLower().Contains(search)
+                || a.Email.ToLower().Contains(search) || (a.GmailLienHe != null && a.GmailLienHe.ToLower().Contains(search)));
+        if (Enum.TryParse<VaiTro>(Request.Query["vai-tro"], out var role) && Enum.IsDefined(role))
+            query = query.Where(a => a.VaiTro == role);
+        if (Enum.TryParse<TrangThaiTaiKhoan>(Request.Query["trang-thai"], out var status) && Enum.IsDefined(status))
+            query = query.Where(a => a.TrangThai == status);
+        const int pageSize = 20;
+        var list = await query.OrderByDescending(a => a.NgayTao).ToListAsync(ct);
+        var selected = list.FirstOrDefault(a => a.Id == id);
+        var totalCount = list.Count;
+        var totalPages = Math.Max(1, (totalCount + pageSize - 1) / pageSize);
+        var page = int.TryParse(Request.Query["trang"], out var reqPage) ? Math.Clamp(reqPage, 1, totalPages) : 1;
+        var pageItems = list.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        var rows = pageItems.Select(a => new AdminAccountRow(
+            a.HoTen, a.UsesUsernameRegistration() ? a.GmailLienHe ?? a.TenDangNhap : a.Email, a.VaiTro.ToString(),
             a.TrangThai == TrangThaiTaiKhoan.HoatDong ? T("Hoạt động", "Active") : T("Đã khóa", "Locked"),
             a.TrangThai == TrangThaiTaiKhoan.HoatDong ? "success" : "danger",
             a.LanDangNhapCuoi?.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm") ?? "—",
-            T("Xem", "View"), $"/admin/tai-khoan?id={a.Id}", selected != null && a.Id == selected.Id)).ToList();
+            T("Xem thông tin", "View details"), $"/admin/tai-khoan?id={a.Id}&trang={page}", a.Id == id, a.Id,
+            a.TrangThai == TrangThaiTaiKhoan.BiKhoa)).ToList();
 
         var detail = selected == null ? new AdminAccountDetailViewModel() : new AdminAccountDetailViewModel
         {
             Id = selected.Id,
-            Title = T($"Chi tiết · {selected.HoTen}", $"Details · {selected.HoTen}"),
+            Title = selected.HoTen,
             Subtitle = $"{selected.MaNhanSu ?? selected.TenDangNhap} · {selected.Email}",
             Fields = new[]
             {
@@ -76,6 +231,8 @@ public class AdminController(AppDbContext db) : Controller
                 new AdminDetailField(T("Vai trò", "Role"), selected.VaiTro.ToString()),
                 new AdminDetailField(T("Trạng thái", "Status"), selected.TrangThai == TrangThaiTaiKhoan.HoatDong ? T("Hoạt động", "Active") : T("Đã khóa", "Locked")),
                 new AdminDetailField(T("Tên đăng nhập", "Username"), selected.TenDangNhap),
+                new AdminDetailField("Email", selected.UsesUsernameRegistration() ? selected.GmailLienHe ?? "—" : selected.Email),
+                new AdminDetailField(T("Điện thoại", "Phone"), selected.SoDienThoai ?? "—"),
                 new AdminDetailField(T("Đăng nhập cuối", "Last sign-in"), selected.LanDangNhapCuoi?.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm") ?? "—")
             },
             PrimaryActionHref = $"/admin/tai-khoan/sua",
@@ -106,18 +263,33 @@ public class AdminController(AppDbContext db) : Controller
                 new AdminKpi(T("Tất cả tài khoản", "All accounts"), list.Count.ToString("N0"), T("Theo DB", "Database"), "info", "users"),
                 new AdminKpi(T("Hoạt động", "Active"), list.Count(a => a.TrangThai == TrangThaiTaiKhoan.HoatDong).ToString("N0"), "", "success", "check-circle"),
                 new AdminKpi(T("Đã khóa", "Locked"), list.Count(a => a.TrangThai != TrangThaiTaiKhoan.HoatDong).ToString("N0"), "", "warning", "lock"),
-                new AdminKpi(T("Nội bộ", "Staff"), list.Count(a => a.VaiTro != VaiTro.KhachHang).ToString("N0"), "Admin/Manager", "info", "id-card")
+                new AdminKpi(T("Nội bộ", "Staff"), list.Count(a => a.VaiTro != VaiTro.KhachHang).ToString("N0"), "Admin / Manager / Staff", "info", "id-card")
             },
             Accounts = rows,
-            ResultText = T($"Hiển thị {rows.Count} tài khoản (dữ liệu thực)", $"Showing {rows.Count} live account records"),
+            ResultText = totalCount == 0
+                ? T("Không có tài khoản phù hợp", "No matching accounts")
+                : T($"Hiển thị {((page - 1) * pageSize) + 1}–{Math.Min(totalCount, ((page - 1) * pageSize) + rows.Count)} / {totalCount} tài khoản · Trang {page}/{totalPages}",
+                    $"Showing {((page - 1) * pageSize) + 1}–{Math.Min(totalCount, ((page - 1) * pageSize) + rows.Count)} of {totalCount} accounts · Page {page}/{totalPages}"),
+            Page = page,
+            TotalPages = totalPages,
+            TotalCount = totalCount,
+            PageSize = pageSize,
             Detail = detail,
-            ShowLockDialog = showLock,
+            ShowLockDialog = showLock && selected != null,
             LockDialog = lockDialog,
             ShowFormDialog = showForm,
             Form = form ?? new AdminAccountFormViewModel(),
             Message = msg ?? (TempData["msg"] as string),
             MessageTone = string.IsNullOrWhiteSpace(msg) ? (TempData["tone"] as string ?? tone) : tone
         };
+    }
+
+    private IActionResult ReturnToAccountList(int id)
+    {
+        var values = new RouteValueDictionary { ["id"] = id };
+        foreach (var key in new[] { "q", "vai-tro", "trang-thai" })
+            if (!string.IsNullOrWhiteSpace(Request.Query[key])) values[key] = Request.Query[key].ToString();
+        return RedirectToAction(nameof(Accounts), values);
     }
 
     [HttpGet("/admin/tai-khoan")]
@@ -139,6 +311,8 @@ public class AdminController(AppDbContext db) : Controller
         var reason = (form["reason"].ToString() ?? "").Trim();
         if (!id.HasValue) return RedirectToAction(nameof(Accounts));
 
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockAccountChangesAsync(ct);
         var account = await db.TaiKhoans.FirstOrDefaultAsync(a => a.Id == id.Value, ct);
         if (account == null) return RedirectToAction(nameof(Accounts));
 
@@ -147,7 +321,7 @@ public class AdminController(AppDbContext db) : Controller
         {
             TempData["msg"] = T("Không thể tự khóa tài khoản đang đăng nhập.", "You cannot lock the account you are signed in to.");
             TempData["tone"] = "danger";
-            return RedirectToAction(nameof(Accounts), new { id = account.Id });
+            return ReturnToAccountList(account.Id);
         }
 
         if (account.TrangThai == TrangThaiTaiKhoan.HoatDong && account.VaiTro == VaiTro.Admin)
@@ -157,18 +331,21 @@ public class AdminController(AppDbContext db) : Controller
             {
                 TempData["msg"] = T("Không thể khóa Admin hoạt động cuối cùng.", "The last active administrator cannot be locked.");
                 TempData["tone"] = "danger";
-                return RedirectToAction(nameof(Accounts), new { id = account.Id });
+                return ReturnToAccountList(account.Id);
             }
         }
 
         var locking = account.TrangThai == TrangThaiTaiKhoan.HoatDong;
+        if (form.TryGetValue("targetStatus", out var target) && target == account.TrangThai.ToString())
+            return ReturnToAccountList(account.Id);
         account.TrangThai = locking ? TrangThaiTaiKhoan.BiKhoa : TrangThaiTaiKhoan.HoatDong;
         account.GhiChu = string.IsNullOrWhiteSpace(reason) ? account.GhiChu : (account.GhiChu == null ? reason : account.GhiChu + " | " + reason);
         await db.SaveChangesAsync(ct);
         await WriteAuditAsync(locking ? "Khóa tài khoản" : "Mở khóa tài khoản", $"{account.HoTen} ({account.TenDangNhap})", "Thành công", reason, ct);
+        await transaction.CommitAsync(ct);
         TempData["msg"] = locking ? T("Đã khóa tài khoản.", "Account locked.") : T("Đã mở khóa tài khoản.", "Account unlocked.");
         TempData["tone"] = "success";
-        return RedirectToAction(nameof(Accounts), new { id = account.Id });
+        return ReturnToAccountList(account.Id);
     }
 
     [HttpGet("/admin/tai-khoan/tao")]
@@ -189,7 +366,7 @@ public class AdminController(AppDbContext db) : Controller
             CancelHref = $"/admin/tai-khoan?id={a.Id}",
             HoTen = a.HoTen, TenDangNhap = a.TenDangNhap, Email = a.Email,
             SoDienThoai = a.SoDienThoai ?? "", MaNhanSu = a.MaNhanSu ?? "",
-            VaiTro = a.VaiTro.ToString(), TrangThai = a.TrangThai.ToString()
+            VaiTro = a.VaiTro.ToString(), QuyenQuanLy = a.QuyenQuanLy, TrangThai = a.TrangThai.ToString()
         }));
     }
 
@@ -199,11 +376,14 @@ public class AdminController(AppDbContext db) : Controller
         var vm = ReadAccountForm(form);
         if (string.IsNullOrWhiteSpace(vm.HoTen) || string.IsNullOrWhiteSpace(vm.TenDangNhap) || string.IsNullOrWhiteSpace(vm.Email) || string.IsNullOrWhiteSpace(form["matKhau"].ToString()))
             return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = T("Vui lòng nhập đầy đủ họ tên, tên đăng nhập, email và mật khẩu.", "Enter a full name, username, email and password.") }));
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockAccountChangesAsync(ct);
         var email = vm.Email.Trim().ToLowerInvariant();
-        if (await db.TaiKhoans.AnyAsync(a => a.TenDangNhap == vm.TenDangNhap || a.Email.ToLower() == email, ct))
+        if (await db.TaiKhoans.AnyAsync(a => a.TenDangNhap.ToLower() == vm.TenDangNhap.Trim().ToLower() || a.Email.ToLower() == email, ct))
             return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = T("Tên đăng nhập hoặc email đã tồn tại.", "The username or email is already in use.") }));
-        if (!Enum.TryParse<VaiTro>(vm.VaiTro, true, out var vaiTro)) vaiTro = VaiTro.Manager;
-        if (!Enum.TryParse<TrangThaiTaiKhoan>(vm.TrangThai, true, out var trangThai)) trangThai = TrangThaiTaiKhoan.HoatDong;
+        if (!ValidAccess(vm, out var vaiTro))
+            return View("Accounts", await BuildAccountsVmAsync(null, ct, showForm: true, form: vm with { Error = InvalidAccessMessage }));
+        if (!Enum.TryParse<TrangThaiTaiKhoan>(vm.TrangThai, out var trangThai) || !Enum.IsDefined(trangThai)) return BadRequest();
         var account = new TaiKhoan
         {
             TenDangNhap = vm.TenDangNhap.Trim(),
@@ -213,15 +393,17 @@ public class AdminController(AppDbContext db) : Controller
             SoDienThoai = NullIfEmpty(vm.SoDienThoai),
             MaNhanSu = NullIfEmpty(vm.MaNhanSu),
             VaiTro = vaiTro,
+            QuyenQuanLy = vaiTro == VaiTro.Manager ? vm.QuyenQuanLy : QuyenQuanLy.Khong,
             TrangThai = trangThai,
             NgayTao = DateTimeOffset.UtcNow
         };
         db.TaiKhoans.Add(account);
         await db.SaveChangesAsync(ct);
         await WriteAuditAsync("Tạo tài khoản", $"{account.HoTen} ({account.TenDangNhap})", "Thành công", $"Vai trò {account.VaiTro}", ct);
+        await transaction.CommitAsync(ct);
         TempData["msg"] = T("Đã tạo tài khoản.", "Account created.");
         TempData["tone"] = "success";
-        return RedirectToAction(nameof(Accounts), new { id = account.Id });
+        return ReturnToAccountList(account.Id);
     }
 
     [HttpPost("/admin/tai-khoan/sua")][ValidateAntiForgeryToken]
@@ -229,6 +411,8 @@ public class AdminController(AppDbContext db) : Controller
     {
         var vm = ReadAccountForm(form);
         if (vm.Id <= 0) return RedirectToAction(nameof(Accounts));
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockAccountChangesAsync(ct);
         var account = await db.TaiKhoans.FirstOrDefaultAsync(a => a.Id == vm.Id, ct);
         if (account == null) return RedirectToAction(nameof(Accounts));
         if (string.IsNullOrWhiteSpace(vm.HoTen) || string.IsNullOrWhiteSpace(vm.Email))
@@ -236,8 +420,12 @@ public class AdminController(AppDbContext db) : Controller
         var email = vm.Email.Trim().ToLowerInvariant();
         if (await db.TaiKhoans.AnyAsync(a => a.Email.ToLower() == email && a.Id != vm.Id, ct))
             return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true, form: vm with { Title = T($"Chỉnh sửa tài khoản · {account.HoTen}", $"Edit account · {account.HoTen}"), SubmitHref = "/admin/tai-khoan/sua", CancelHref = $"/admin/tai-khoan?id={vm.Id}", Error = T("Email đã được sử dụng.", "The email is already in use.") }));
-        if (!Enum.TryParse<VaiTro>(vm.VaiTro, true, out var vaiTro)) vaiTro = account.VaiTro;
-        if (!Enum.TryParse<TrangThaiTaiKhoan>(vm.TrangThai, true, out var trangThai)) trangThai = account.TrangThai;
+        if (!ValidAccess(vm, out var vaiTro))
+            return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true, form: vm with { Title = T("Chỉnh sửa tài khoản", "Edit account"), Error = InvalidAccessMessage }));
+        var trangThai = account.TrangThai;
+        if (form.ContainsKey("trangThai") && (!Enum.TryParse(vm.TrangThai, out trangThai) || !Enum.IsDefined(trangThai))) return BadRequest();
+        if (account.Id == User.TaiKhoanId() && (vaiTro != VaiTro.Admin || trangThai != TrangThaiTaiKhoan.HoatDong))
+            return View("Accounts", await BuildAccountsVmAsync(vm.Id, ct, showForm: true, form: vm with { Title = T("Chỉnh sửa tài khoản", "Edit account"), Error = T("Hãy giữ quyền Admin và trạng thái hoạt động cho tài khoản đang đăng nhập.", "Keep your signed-in administrator account active.") }));
         // protect last active admin from demotion/lock via edit
         var demotingLastAdmin = account.VaiTro == VaiTro.Admin && account.TrangThai == TrangThaiTaiKhoan.HoatDong && (vaiTro != VaiTro.Admin || trangThai != TrangThaiTaiKhoan.HoatDong)
             && await db.TaiKhoans.CountAsync(a => a.VaiTro == VaiTro.Admin && a.TrangThai == TrangThaiTaiKhoan.HoatDong && a.Id != account.Id, ct) <= 0;
@@ -248,14 +436,16 @@ public class AdminController(AppDbContext db) : Controller
         account.SoDienThoai = NullIfEmpty(vm.SoDienThoai);
         account.MaNhanSu = NullIfEmpty(vm.MaNhanSu);
         account.VaiTro = vaiTro;
+        account.QuyenQuanLy = vaiTro == VaiTro.Manager ? vm.QuyenQuanLy : QuyenQuanLy.Khong;
         account.TrangThai = trangThai;
         var newPw = form["matKhau"].ToString();
         if (!string.IsNullOrWhiteSpace(newPw)) account.MatKhauHash = PasswordHelper.Hash(newPw);
         await db.SaveChangesAsync(ct);
-        await WriteAuditAsync("Cập nhật tài khoản", $"{account.HoTen} ({account.TenDangNhap})", "Thành công", "Admin chỉnh sửa thông tin/vai trò/trạng thái", ct);
+        await WriteAuditAsync("Cập nhật tài khoản", $"{account.HoTen} ({account.TenDangNhap})", "Thành công", $"Vai trò {account.VaiTro} · Quyền quản lý {account.QuyenQuanLy}", ct);
+        await transaction.CommitAsync(ct);
         TempData["msg"] = T("Đã cập nhật tài khoản.", "Account updated.");
         TempData["tone"] = "success";
-        return RedirectToAction(nameof(Accounts), new { id = account.Id });
+        return ReturnToAccountList(account.Id);
     }
 
     private static AdminAccountFormViewModel ReadAccountForm(IFormCollection form) => new()
@@ -266,10 +456,24 @@ public class AdminController(AppDbContext db) : Controller
         Email = form["email"].ToString(),
         SoDienThoai = form["soDienThoai"].ToString(),
         MaNhanSu = form["maNhanSu"].ToString(),
-        VaiTro = string.IsNullOrWhiteSpace(form["vaiTro"]) ? "Manager" : form["vaiTro"].ToString(),
+        VaiTro = form["vaiTro"].ToString(),
+        QuyenQuanLy = (form["vanHanh"] == "on" ? QuyenQuanLy.VanHanh : 0)
+            | (form["khuyenMai"] == "on" ? QuyenQuanLy.KhuyenMai : 0)
+            | (form["khachHang"] == "on" ? QuyenQuanLy.TaiKhoanKhachHang : 0),
         TrangThai = string.IsNullOrWhiteSpace(form["trangThai"]) ? "HoatDong" : form["trangThai"].ToString(),
         SubmitHref = (int.TryParse(form["id"], out var id2) && id2 > 0) ? "/admin/tai-khoan/sua" : "/admin/tai-khoan/tao"
     };
+
+    // Serialize role and status changes when checking for the last active administrator.
+    private Task LockAccountChangesAsync(CancellationToken ct) => db.Database.IsNpgsql()
+        ? db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(918273646)", ct)
+        : Task.CompletedTask;
+
+    private static string InvalidAccessMessage => T("Chọn vai trò hợp lệ và ít nhất một quyền cho Manager.", "Choose a valid role and at least one permission for a manager.");
+
+    private static bool ValidAccess(AdminAccountFormViewModel vm, out VaiTro role) =>
+        Enum.TryParse(vm.VaiTro, out role) && role.ToString() == vm.VaiTro && Enum.IsDefined(role)
+        && (role != VaiTro.Manager || vm.QuyenQuanLy != QuyenQuanLy.Khong);
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
@@ -283,12 +487,16 @@ public class AdminController(AppDbContext db) : Controller
             Roles = new[]
             {
                 new AdminRoleCard("Admin", T($"{C(VaiTro.Admin)} tài khoản", $"{C(VaiTro.Admin)} accounts"), T("Toàn quyền quản trị", "Full administrator access")),
-                new AdminRoleCard("Manager", T($"{C(VaiTro.Manager)} tài khoản", $"{C(VaiTro.Manager)} accounts"), T("Vận hành nghiệp vụ", "Manage operations")),
+                new AdminRoleCard("Manager", T($"{C(VaiTro.Manager)} tài khoản", $"{C(VaiTro.Manager)} accounts"), T("Theo quyền Admin cấp cho từng tài khoản", "Permissions assigned per account")),
+                new AdminRoleCard("Staff", T($"{C(VaiTro.Staff)} tài khoản", $"{C(VaiTro.Staff)} accounts"), T("Bán vé và thu tiền tại quầy", "Counter ticket sales and cash collection")),
                 new AdminRoleCard(T("Khách hàng", "Customer"), T($"{C(VaiTro.KhachHang)} tài khoản", $"{C(VaiTro.KhachHang)} accounts"), T("Đặt vé và tra cứu", "Book and look up flights"))
             },
             Permissions = new[]
             {
                 new AdminPermissionRow(T("Tài khoản & phân quyền", "Accounts & permissions"), "X · T · S · D", "—", T("X (cá nhân)", "X (personal)")),
+                new AdminPermissionRow(T("Tạo khuyến mãi", "Create promotions"), "X · T", T("Khi được cấp", "When assigned"), "—"),
+                new AdminPermissionRow(T("Quản lý khách hàng", "Manage customer accounts"), "X · S", T("Khi được cấp", "When assigned"), "—"),
+                new AdminPermissionRow(T("Bán vé tại quầy", "Counter sales"), "X · T", "—", "—", "X · T"),
                 new AdminPermissionRow(T("Danh mục & lịch bay", "Catalog & schedules"), "X · T · S · D", "X · T · S", "X"),
                 new AdminPermissionRow(T("Đặt chỗ & vé", "Bookings & tickets"), "X · T · S · D", "X · T · S", T("X · T (của mình)", "X · T (own)")),
                 new AdminPermissionRow(T("Đổi / hoàn", "Changes / refunds"), "X · T · S · D", "X · S · D", T("X · T (của mình)", "X · T (own)")),
@@ -299,16 +507,10 @@ public class AdminController(AppDbContext db) : Controller
     }
 
     [HttpPost("/admin/vai-tro")][ValidateAntiForgeryToken]
-    public async Task<IActionResult> Roles(IFormCollection form, CancellationToken ct)
-    {
-        await WriteAuditAsync("Xác nhận phân quyền", "Vai trò hệ thống (GĐ2)", "Thành công", "Phân quyền được kiểm soát bởi vai trò Admin/Manager/Khách hàng; ma trận hiển thị theo quy tắc nghiệp vụ.", ct);
-        TempData["msg"] = "Đã ghi nhận. Phân quyền trên GĐ2 được kiểm soát theo vai trò hệ thống (Admin/Manager/Khách hàng).";
-        TempData["tone"] = "info";
-        return RedirectToAction(nameof(Roles));
-    }
+    public IActionResult Roles(IFormCollection form) => RedirectToAction(nameof(Accounts));
 
     [HttpGet("/admin/danh-muc")]
-    public async Task<IActionResult> Catalog(string? tab, int? id, string? q, CancellationToken ct)
+    public async Task<IActionResult> Catalog(string? tab, int? id, string? q, int trang = 1, CancellationToken ct = default)
     {
         var tabQuery = (tab ?? "").Trim().ToLowerInvariant();
         var key = tabQuery switch { "hang-bay" => "airlines", "tuyen-bay" => "routes", "tau-bay" => "aircraft", "hang-ghe" => "cabin", _ => "airports" };
@@ -318,10 +520,26 @@ public class AdminController(AppDbContext db) : Controller
         var airlines = await db.HangHangKhongS.AsNoTracking().OrderBy(a => a.MaHang).ToListAsync(ct);
         var routes = await db.TuyenBays.AsNoTracking().Include(r => r.SanBayDi).Include(r => r.SanBayDen).OrderBy(r => r.SanBayDi.MaSanBay).ThenBy(r => r.SanBayDen.MaSanBay).ToListAsync(ct);
         var aircraft = await db.MayBays.AsNoTracking().OrderBy(a => a.MaMayBay).ToListAsync(ct);
-        var cabins = await db.HangVes.AsNoTracking()
-            .GroupBy(h => new { h.MaHang, h.TenHang, h.NhomHang, h.HanhLyKyGuiKg })
-            .Select(g => new { g.Key.MaHang, g.Key.TenHang, g.Key.NhomHang, g.Key.HanhLyKyGuiKg, Count = g.Count() })
-            .OrderBy(x => x.MaHang).Take(50).ToListAsync(ct);
+        var totalFlights = await db.ChuyenBays.AsNoTracking().CountAsync(ct);
+        var totalBusinessSeats = aircraft.Sum(a => AircraftSeatLayout.CountBusinessSeats(a.GheThuongGia, a.SoGhe));
+        var totalEconomySeats = aircraft.Sum(a => Math.Max(0, a.SoGhe - AircraftSeatLayout.CountBusinessSeats(a.GheThuongGia, a.SoGhe)));
+        var systemCabins = new[]
+        {
+            (
+                Code: "ECO",
+                Name: T("Phổ thông (Economy)", "Economy"),
+                Group: T($"Giá cơ bản 100% · {totalEconomySeats:N0} ghế trên {aircraft.Count} tàu bay", $"100% base fare · {totalEconomySeats:N0} seats across {aircraft.Count} aircraft"),
+                Baggage: T("7 kg xách tay · 20 kg ký gửi", "7 kg cabin · 20 kg checked"),
+                Status: T($"Áp dụng {totalFlights:N0} chuyến", $"Applies to {totalFlights:N0} flights")
+            ),
+            (
+                Code: "BUS",
+                Name: T("Thương gia (Business)", "Business"),
+                Group: T($"Giá 200% hạng thường · {totalBusinessSeats:N0} ghế (mặc định 5 hàng đầu)", $"200% of Economy · {totalBusinessSeats:N0} seats (first 5 rows default)"),
+                Baggage: T("12 kg xách tay · 32 kg ký gửi", "12 kg cabin · 32 kg checked"),
+                Status: T($"Áp dụng {totalFlights:N0} chuyến", $"Applies to {totalFlights:N0} flights")
+            )
+        };
 
         var tabs = new[]
         {
@@ -329,7 +547,7 @@ public class AdminController(AppDbContext db) : Controller
             new AdminCatalogTab("airlines", T("Hãng bay", "Airlines"), airlines.Count.ToString(), key == "airlines", "/admin/danh-muc?tab=hang-bay"),
             new AdminCatalogTab("routes", T("Tuyến bay", "Route"), routes.Count.ToString(), key == "routes", "/admin/danh-muc?tab=tuyen-bay"),
             new AdminCatalogTab("aircraft", T("Tàu bay", "Aircraft"), aircraft.Count.ToString(), key == "aircraft", "/admin/danh-muc?tab=tau-bay"),
-            new AdminCatalogTab("cabin", T("Hạng ghế", "Cabin"), cabins.Count.ToString(), key == "cabin", "/admin/danh-muc?tab=hang-ghe")
+            new AdminCatalogTab("cabin", T("Hạng ghế", "Cabin"), systemCabins.Length.ToString(), key == "cabin", "/admin/danh-muc?tab=hang-ghe")
         };
 
         bool Has(string? hay, string? needle) => string.IsNullOrWhiteSpace(needle) || (hay ?? "").Contains(needle, StringComparison.OrdinalIgnoreCase);
@@ -359,17 +577,64 @@ public class AdminController(AppDbContext db) : Controller
         {
             var filtered = aircraft.Where(a => Has(a.MaMayBay, q) || Has(a.TenMayBay, q) || Has(a.HangSanXuat, q)).ToList();
             var sel = editId > 0 ? aircraft.FirstOrDefault(a => a.Id == editId) : null;
-            vm = new AdminCatalogViewModel { Tabs = tabs, SectionTitle = T("Đội tàu bay", "Aircraft fleet"), SectionSubtitle = T($"{filtered.Count}/{aircraft.Count} tàu bay", $"{filtered.Count} of {aircraft.Count} aircraft"), SearchLabel = T("Tìm", "Search"), SearchPlaceholder = T("Mã hoặc dòng tàu", "Code or model"), Columns = new AdminCatalogColumns(T("Mã tàu", "Aircraft code"), T("Tàu bay", "Aircraft"), T("Số ghế", "Seats"), T("Trạng thái", "Status")),
-                Rows = filtered.Select(a => new AdminCatalogRow(a.MaMayBay, a.TenMayBay, a.HangSanXuat, T($"{a.SoGhe} ghế", $"{a.SoGhe} seats"), a.DangHoatDong ? "Hoạt động" : "Bảo trì", sel?.Id == a.Id, a.Id, EditHref(key, a.Id))).ToList(),
-                ResultText = T($"Hiển thị {filtered.Count} tàu bay", $"Showing {filtered.Count} aircraft"), EditorTitle = sel == null ? T("Thêm tàu bay", "Add aircraft") : T($"Sửa tàu bay · {sel.MaMayBay}", $"Edit aircraft · {sel.MaMayBay}"), EditorSubtitle = sel == null ? T("Tạo mới", "Create new") : T("Dữ liệu thực", "Live data"), EditorId = sel?.Id ?? 0, EditorTabKey = "aircraft", AddText = T("Thêm tàu bay", "Add aircraft"),
-                EditorFields = new[] { new AdminEditorField(T("Mã tàu bay", "Aircraft code"), sel?.MaMayBay ?? "", null, null, true, "MaMayBay"), new AdminEditorField(T("Tên tàu bay", "Aircraft name"), sel?.TenMayBay ?? "", null, null, true, "TenMayBay"), new AdminEditorField(T("Hãng sản xuất", "Manufacturer"), sel?.HangSanXuat ?? "", null, null, false, "HangSanXuat"), new AdminEditorField(T("Số ghế", "Seats"), sel?.SoGhe.ToString() ?? "", null, null, true, "SoGhe"), new AdminEditorField(T("Năm khai thác", "Entry into service year"), sel?.NamKhaiThac?.ToString() ?? "", null, null, false, "NamKhaiThac"), new AdminEditorField(T("Trạng thái", "Status"), (sel?.DangHoatDong ?? true) ? "Hoạt động" : "Bảo trì", null, null, false, "TrangThai", new[] { "Hoạt động", "Bảo trì" }) } };
+            vm = new AdminCatalogViewModel
+            {
+                Tabs = tabs,
+                SectionTitle = T("Đội tàu bay", "Aircraft fleet"),
+                SectionSubtitle = T($"{filtered.Count}/{aircraft.Count} tàu bay · Hạng Thương gia giá 200%", $"{filtered.Count} of {aircraft.Count} aircraft · Business fare 200%"),
+                SearchLabel = T("Tìm", "Search"),
+                SearchPlaceholder = T("Mã hoặc dòng tàu", "Code or model"),
+                Columns = new AdminCatalogColumns(T("Mã tàu", "Aircraft code"), T("Tàu bay", "Aircraft"), T("Sức chứa / Thương gia", "Seats / Business"), T("Trạng thái", "Status")),
+                Rows = filtered.Select(a => new AdminCatalogRow(
+                    a.MaMayBay,
+                    a.TenMayBay,
+                    a.HangSanXuat,
+                    T($"{a.SoGhe} ghế · {AircraftSeatLayout.SummarizeBusinessSeats(a.GheThuongGia, a.SoGhe)}",
+                        $"{a.SoGhe} seats · {AircraftSeatLayout.CountBusinessSeats(a.GheThuongGia, a.SoGhe)} Business"),
+                    a.DangHoatDong ? "Hoạt động" : "Bảo trì",
+                    sel?.Id == a.Id,
+                    a.Id,
+                    EditHref(key, a.Id))).ToList(),
+                ResultText = T($"Hiển thị {filtered.Count} tàu bay", $"Showing {filtered.Count} aircraft"),
+                EditorTitle = sel == null ? T("Thêm tàu bay", "Add aircraft") : T($"Sửa tàu bay · {sel.MaMayBay}", $"Edit aircraft · {sel.MaMayBay}"),
+                EditorSubtitle = sel == null ? T("Tạo mới và cấu hình ghế Thương gia", "Create new and configure Business seats") : T("Chỉnh sửa thông tin và sơ đồ ghế Thương gia", "Edit details and Business seat map"),
+                EditorId = sel?.Id ?? 0,
+                EditorTabKey = "aircraft",
+                AddText = T("Thêm tàu bay", "Add aircraft"),
+                AircraftSeatEditor = AircraftSeatEditorViewModel.FromAircraft(sel),
+                EditorFields = new[]
+                {
+                    new AdminEditorField(T("Mã tàu bay", "Aircraft code"), sel?.MaMayBay ?? "", null, null, true, "MaMayBay"),
+                    new AdminEditorField(T("Tên tàu bay", "Aircraft name"), sel?.TenMayBay ?? "", null, null, true, "TenMayBay"),
+                    new AdminEditorField(T("Hãng sản xuất", "Manufacturer"), sel?.HangSanXuat ?? "", null, null, false, "HangSanXuat"),
+                    new AdminEditorField(T("Số ghế", "Seats"), sel?.SoGhe.ToString() ?? "180", T("Đổi số ghế sẽ cập nhật ngay sơ đồ chọn ghế Thương gia bên dưới.", "Changing seat count updates the Business seat map below."), null, true, "SoGhe"),
+                    new AdminEditorField(T("Năm khai thác", "Entry into service year"), sel?.NamKhaiThac?.ToString() ?? "", null, null, false, "NamKhaiThac"),
+                    new AdminEditorField(T("Trạng thái", "Status"), (sel?.DangHoatDong ?? true) ? "Hoạt động" : "Bảo trì", null, null, false, "TrangThai", new[] { "Hoạt động", "Bảo trì" })
+                }
+            };
         }
         else if (key == "cabin")
         {
-            var filtered = cabins.Where(c => Has(c.MaHang, q) || Has(c.TenHang, q)).ToList();
-            vm = new AdminCatalogViewModel { Tabs = tabs, SectionTitle = T("Hạng ghế", "Cabin"), SectionSubtitle = T($"{filtered.Count} nhóm hạng ghế (từ dữ liệu chuyến bay)", $"{filtered.Count} cabin groups from flight data"), SearchLabel = T("Tìm", "Search"), SearchPlaceholder = T("Mã hoặc tên hạng", "Cabin code or name"), Columns = new AdminCatalogColumns(T("Mã hạng", "Cabin code"), T("Hạng ghế / Nhóm", "Cabin / Group"), T("Hành lý", "Baggage"), T("Trạng thái", "Status")),
-                Rows = filtered.Select(c => new AdminCatalogRow(c.MaHang, c.TenHang, c.NhomHang, T($"{c.HanhLyKyGuiKg} kg ký gửi", $"{c.HanhLyKyGuiKg} kg checked baggage"), T($"Áp dụng {c.Count} chuyến", $"Applies to {c.Count} flights"), false)).ToList(),
-                ResultText = T($"Hiển thị {filtered.Count} nhóm hạng ghế", $"Showing {filtered.Count} cabin groups"), EditorTitle = T("Hạng ghế", "Cabin"), EditorSubtitle = T("Hạng ghế được quản lý theo chuyến bay (dữ liệu đọc từ HangVe).", "Cabins are managed per flight."), EditorFields = Array.Empty<AdminEditorField>(), AddText = T("Thêm hạng ghế", "Add cabin") };
+            var filtered = systemCabins.Where(c => Has(c.Code, q) || Has(c.Name, q) || Has(c.Group, q)).ToList();
+            vm = new AdminCatalogViewModel
+            {
+                Tabs = tabs,
+                SectionTitle = T("Hạng ghế khai thác", "Operating cabin classes"),
+                SectionSubtitle = T($"{filtered.Count} hạng ghế chính thức (Phổ thông 100% · Thương gia 200%)", $"{filtered.Count} active cabin classes (Economy 100% · Business 200%)"),
+                SearchLabel = T("Tìm", "Search"),
+                SearchPlaceholder = T("Mã hoặc tên hạng (ECO, BUS...)", "Cabin code or name (ECO, BUS...)"),
+                Columns = new AdminCatalogColumns(T("Mã hạng", "Cabin code"), T("Hạng ghế / Quy tắc giá", "Cabin / Pricing rule"), T("Hành lý tiêu chuẩn", "Standard baggage"), T("Phạm vi áp dụng", "Coverage")),
+                Rows = filtered.Select(c => new AdminCatalogRow(c.Code, c.Name, c.Group, c.Baggage, c.Status, false)).ToList(),
+                ResultText = T($"Hiển thị {filtered.Count} hạng ghế hệ thống", $"Showing {filtered.Count} system cabin classes"),
+                EditorTitle = T("Quy tắc hạng ghế hệ thống", "System cabin rules"),
+                EditorSubtitle = T("Áp dụng đồng bộ cho tìm kiếm, đặt vé và sơ đồ tàu bay.", "Applied across search, booking and aircraft seat maps."),
+                EditorNote = T("Hạng Phổ thông (ECO) tính 100% giá cơ bản. Hạng Thương gia (BUS) tính 200% giá cơ bản; tàu bay cũ mặc định 5 hàng đầu là Thương gia và có thể tùy chỉnh từng ghế hoặc tạo hàng loạt tại mục Quản lý tàu bay.",
+                    "Economy (ECO) is 100% base fare. Business (BUS) is 200% base fare; existing aircraft default to the first 5 rows as Business and can be customized per seat or in bulk under Aircraft management."),
+                EditorUpdated = T($"Cập nhật: {DateTimeOffset.UtcNow.ToOffset(Vn):dd/MM/yyyy HH:mm} · Hệ thống", $"Updated: {DateTimeOffset.UtcNow.ToOffset(Vn):dd/MM/yyyy HH:mm} · System"),
+                EditorTabKey = "cabin",
+                EditorFields = Array.Empty<AdminEditorField>(),
+                AddText = T("Cấu hình ghế theo tàu bay", "Configure aircraft seats")
+            };
         }
         else
         {
@@ -379,6 +644,53 @@ public class AdminController(AppDbContext db) : Controller
                 Rows = filtered.Select(a => new AdminCatalogRow(a.MaSanBay, a.TenSanBay, a.ThanhPho, a.QuocGia, a.DangHoatDong ? "Hoạt động" : "Tạm dừng", sel?.Id == a.Id, a.Id, EditHref(key, a.Id))).ToList(),
                 ResultText = T($"Hiển thị {filtered.Count} sân bay", $"Showing {filtered.Count} airports"), EditorTitle = sel == null ? T("Thêm sân bay", "Add airport") : T($"Sửa sân bay · {sel.MaSanBay}", $"Edit airport · {sel.MaSanBay}"), EditorSubtitle = sel == null ? T("Tạo mới", "Create new") : T("Dữ liệu thực", "Live data"), EditorId = sel?.Id ?? 0, EditorTabKey = "airports", AddText = T("Thêm sân bay", "Add airport"),
                 EditorFields = new[] { new AdminEditorField(T("Mã IATA", "IATA code"), sel?.MaSanBay ?? "", null, null, true, "MaSanBay"), new AdminEditorField(T("Tên sân bay", "Airport name"), sel?.TenSanBay ?? "", null, null, true, "TenSanBay"), new AdminEditorField(T("Thành phố", "City"), sel?.ThanhPho ?? "", null, null, false, "ThanhPho"), new AdminEditorField(T("Quốc gia", "Country"), sel?.QuocGia ?? "", null, null, false, "QuocGia"), new AdminEditorField(T("Múi giờ", "Time zone"), sel?.MuiGio ?? "UTC+7", null, null, false, "MuiGio"), new AdminEditorField(T("Trạng thái", "Status"), (sel?.DangHoatDong ?? true) ? "Hoạt động" : "Tạm dừng", null, null, false, "TrangThai", new[] { "Hoạt động", "Tạm dừng" }) } };
+        }
+        const int catalogPageSize = 20;
+        var catalogTotal = vm.Rows.Count;
+        var catalogTotalPages = Math.Max(1, (catalogTotal + catalogPageSize - 1) / catalogPageSize);
+        var catalogPage = Math.Clamp(trang, 1, catalogTotalPages);
+        if (catalogTotal > catalogPageSize)
+        {
+            var pagedRows = vm.Rows.Skip((catalogPage - 1) * catalogPageSize).Take(catalogPageSize).ToList();
+            var startIdx = ((catalogPage - 1) * catalogPageSize) + 1;
+            var endIdx = Math.Min(catalogTotal, startIdx + pagedRows.Count - 1);
+            vm = new AdminCatalogViewModel
+            {
+                Tabs = vm.Tabs,
+                NoteTitle = vm.NoteTitle,
+                NoteText = vm.NoteText,
+                SectionTitle = vm.SectionTitle,
+                SectionSubtitle = vm.SectionSubtitle,
+                SearchLabel = vm.SearchLabel,
+                SearchPlaceholder = vm.SearchPlaceholder,
+                StatusLabel = vm.StatusLabel,
+                StatusFilter = vm.StatusFilter,
+                ApplyText = vm.ApplyText,
+                Columns = vm.Columns,
+                Rows = pagedRows,
+                ResultText = T($"Hiển thị {startIdx}–{endIdx} / {catalogTotal} mục · Trang {catalogPage}/{catalogTotalPages}",
+                    $"Showing {startIdx}–{endIdx} of {catalogTotal} items · Page {catalogPage}/{catalogTotalPages}"),
+                EditorTitle = vm.EditorTitle,
+                EditorSubtitle = vm.EditorSubtitle,
+                EditorFields = vm.EditorFields,
+                EditorNote = vm.EditorNote,
+                EditorUpdated = vm.EditorUpdated,
+                AddText = vm.AddText,
+                EditorId = vm.EditorId,
+                EditorTabKey = vm.EditorTabKey,
+                AircraftSeatEditor = vm.AircraftSeatEditor,
+                Page = catalogPage,
+                TotalPages = catalogTotalPages,
+                TotalCount = catalogTotal,
+                PageSize = catalogPageSize
+            };
+        }
+        else
+        {
+            vm.Page = 1;
+            vm.TotalPages = 1;
+            vm.TotalCount = catalogTotal;
+            vm.PageSize = catalogPageSize;
         }
         vm.Message = TempData["msg"] as string ?? "Dữ liệu hiển thị từ cơ sở dữ liệu PostgreSQL.";
         vm.MessageTone = TempData["tone"] as string ?? (TempData["msg"] == null ? "success" : "success");
@@ -440,10 +752,24 @@ public class AdminController(AppDbContext db) : Controller
                 if (eid > 0 && row == null) throw new InvalidOperationException("Không tìm thấy tàu bay.");
                 if (await db.MayBays.AnyAsync(x => x.MaMayBay == ma && x.Id != eid, ct)) throw new InvalidOperationException("Mã tàu bay đã tồn tại.");
                 row ??= new MayBay();
-                row.MaMayBay = ma; row.TenMayBay = ten; row.HangSanXuat = (form["HangSanXuat"].ToString() ?? "").Trim(); row.SoGhe = soGhe; row.NamKhaiThac = int.TryParse(new string((form["NamKhaiThac"].ToString() ?? "").Where(char.IsDigit).ToArray()), out var nk) ? nk : null; row.DangHoatDong = !(form["TrangThai"].ToString() ?? "").Contains("Bảo", StringComparison.OrdinalIgnoreCase);
+                row.MaMayBay = ma;
+                row.TenMayBay = ten;
+                row.HangSanXuat = (form["HangSanXuat"].ToString() ?? "").Trim();
+                row.SoGhe = soGhe;
+                row.NamKhaiThac = int.TryParse(new string((form["NamKhaiThac"].ToString() ?? "").Where(char.IsDigit).ToArray()), out var nk) ? nk : null;
+                row.DangHoatDong = !(form["TrangThai"].ToString() ?? "").Contains("Bảo", StringComparison.OrdinalIgnoreCase);
+                if (form.ContainsKey("GheThuongGia"))
+                {
+                    row.GheThuongGia = AircraftSeatLayout.NormalizeForStorage(form["GheThuongGia"].ToString(), soGhe);
+                }
+                else if (eid <= 0)
+                {
+                    row.GheThuongGia = AircraftSeatLayout.NormalizeForStorage(null, soGhe);
+                }
                 if (eid <= 0) db.MayBays.Add(row);
                 await db.SaveChangesAsync(ct);
-                await WriteAuditAsync(eid > 0 ? "Cập nhật danh mục" : "Thêm danh mục", $"Tàu bay {row.MaMayBay}", "Thành công", row.TenMayBay, ct);
+                var bizCount = AircraftSeatLayout.CountBusinessSeats(row.GheThuongGia, row.SoGhe);
+                await WriteAuditAsync(eid > 0 ? "Cập nhật danh mục" : "Thêm danh mục", $"Tàu bay {row.MaMayBay}", "Thành công", $"{row.TenMayBay} · {row.SoGhe} ghế ({bizCount} Thương gia)", ct);
                 eid = row.Id;
             }
             else if (key == "routes")
@@ -561,8 +887,9 @@ public class AdminController(AppDbContext db) : Controller
     }
 
     [HttpGet("/admin/nhat-ky")]
-    public async Task<IActionResult> Audit(string? tu_ngay, string? nguoi_thuc_hien, string? loai_thao_tac, string? q, string? export, CancellationToken ct)
+    public async Task<IActionResult> Audit(string? tu_ngay, string? nguoi_thuc_hien, string? loai_thao_tac, string? q, string? export, int trang = 1, CancellationToken ct = default)
     {
+        const int pageSize = 20;
         // view posts name="tu-ngay" etc; MVC binds hyphens variably, also accept Request.Query
         tu_ngay ??= Request.Query["tu-ngay"].ToString();
         nguoi_thuc_hien ??= Request.Query["nguoi-thuc-hien"].ToString();
@@ -597,12 +924,12 @@ public class AdminController(AppDbContext db) : Controller
             }
         }
 
-        var list = await query.OrderByDescending(n => n.ThoiGian).Take(500).ToListAsync(ct);
         if (string.Equals(export, "csv", StringComparison.OrdinalIgnoreCase))
         {
+            var exportList = await query.OrderByDescending(n => n.ThoiGian).Take(2000).ToListAsync(ct);
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("ThoiDiem,NguoiThucHien,VaiTro,ThaoTac,DoiTuong,KetQua,ChiTiet,IP");
-            foreach (var n in list)
+            foreach (var n in exportList)
             {
                 string Esc(string? s) => "\"" + (s ?? "").Replace("\"", "\"\"") + "\"";
                 sb.AppendLine(string.Join(",", Esc(n.ThoiGian.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm:ss")), Esc(n.TenNguoiDung), Esc(n.VaiTro), Esc(n.HanhDong), Esc(n.DoiTuong), Esc(n.KetQua.ToString()), Esc(n.ChiTiet), Esc(n.DiaChiIp)));
@@ -610,22 +937,39 @@ public class AdminController(AppDbContext db) : Controller
             return File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", $"nhat-ky-{DateTimeOffset.UtcNow:yyyyMMddHHmm}.csv");
         }
 
-        var rows = list.Take(200).Select(n => new AdminAuditRow(
+        var totalCount = await query.CountAsync(ct);
+        var totalPages = Math.Max(1, (totalCount + pageSize - 1) / pageSize);
+        var page = Math.Clamp(trang, 1, totalPages);
+        var pageList = await query.OrderByDescending(n => n.ThoiGian)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(ct);
+
+        var rows = pageList.Select(n => new AdminAuditRow(
             n.ThoiGian.ToOffset(Vn).ToString("dd/MM/yyyy HH:mm:ss"),
             $"{n.TenNguoiDung} / {n.VaiTro}", n.HanhDong, n.DoiTuong,
             n.KetQua.ToString(), n.KetQua == KetQuaNhatKy.ThanhCong ? "success" : "danger")).ToList();
-        var first = list.FirstOrDefault();
+        var first = pageList.FirstOrDefault();
         var fromDisp = ""; var toDisp = "";
         if (!string.IsNullOrWhiteSpace(tu_ngay))
         {
             var dp = tu_ngay.Split(new[] { '–', '-', '—' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             fromDisp = dp.Length > 0 ? dp[0] : tu_ngay; toDisp = dp.Length > 1 ? dp[1] : fromDisp;
         }
+        var startIdx = totalCount == 0 ? 0 : ((page - 1) * pageSize) + 1;
+        var endIdx = totalCount == 0 ? 0 : Math.Min(totalCount, startIdx + rows.Count - 1);
         return View(new AdminAuditViewModel
         {
             FromDate = fromDisp, ToDate = toDisp, ActorFilter = string.IsNullOrWhiteSpace(nguoi_thuc_hien) ? "Tất cả người dùng" : nguoi_thuc_hien, TypeFilter = string.IsNullOrWhiteSpace(loai_thao_tac) ? "Tất cả thao tác" : loai_thao_tac,
             Rows = rows,
-            ResultText = $"Hiển thị {rows.Count}/{list.Count} sự kiện (dữ liệu thực)",
+            Page = page,
+            TotalPages = totalPages,
+            TotalCount = totalCount,
+            PageSize = pageSize,
+            ResultText = totalCount == 0
+                ? T("Không có sự kiện phù hợp", "No matching events")
+                : T($"Hiển thị {startIdx}–{endIdx} / {totalCount} sự kiện · Trang {page}/{totalPages} (20 log/trang)",
+                    $"Showing {startIdx}–{endIdx} of {totalCount} events · Page {page}/{totalPages} (20/page)"),
             Detail = first == null ? new AdminAuditDetailViewModel { Title = "Chưa có sự kiện phù hợp", Subtitle = "", Left = Array.Empty<AdminDetailField>(), Right = Array.Empty<AdminDetailField>(), Content = "" } : new AdminAuditDetailViewModel
             {
                 Title = $"Chi tiết · {first.MaNhatKy}",
@@ -651,7 +995,7 @@ public class AdminController(AppDbContext db) : Controller
             TenNguoiDung = User.DisplayName(),
             VaiTro = User.FindFirst(System.Security.Claims.ClaimTypes.Role)?.Value ?? "Admin",
             HanhDong = hanhDong,
-            DoiTuong = doiTuong,
+            DoiTuong = string.Concat(doiTuong.EnumerateRunes().Take(100)),
             KetQua = ketQua,
             ChiTiet = string.IsNullOrWhiteSpace(chiTiet) ? ketQuaText : $"{ketQuaText}. {chiTiet}",
             DiaChiIp = HttpContext?.Connection?.RemoteIpAddress?.ToString(),

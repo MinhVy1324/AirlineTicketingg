@@ -8,4 +8,6 @@ public sealed record MayBayDTO
     public string HangSanXuat { get; init; } = string.Empty;
     public int SoGhe { get; init; }
     public bool DangHoatDong { get; init; }
+    public string? GheThuongGia { get; init; }
+    public int SoGheThuongGia { get; init; }
 }

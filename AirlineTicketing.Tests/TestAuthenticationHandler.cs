@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using AirlineTicketing.Domain;
+using AirlineTicketing.Web.Infrastructure;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Logging;
@@ -42,6 +44,9 @@ internal sealed class TestAuthenticationHandler(
             new("display_name", $"Test {role}"),
             new(ClaimTypes.Role, role)
         };
+
+        if (role == AppRoles.Manager)
+            claims.Add(new Claim(AppRoles.ManagerPermissionsClaim, Request.Headers["X-Test-Manager-Permissions"].FirstOrDefault() ?? nameof(QuyenQuanLy.VanHanh)));
 
         if (!string.IsNullOrWhiteSpace(email))
         {

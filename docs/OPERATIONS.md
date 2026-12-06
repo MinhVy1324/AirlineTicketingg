@@ -28,6 +28,6 @@ Chạy với `pg_dump` và `pg_restore` của PostgreSQL. Script đọc cấu h�
 
 Bỏ `-RestoreDrill` khi chỉ cần sao lưu. Diễn tập tạo một database riêng có tên bắt đầu bằng `airline_restore_` và đối chiếu số bản ghi. Thực hiện vào lúc hệ thống yên tải để số liệu không đổi trong lúc so sánh.
 
-Để thử bản đã phục hồi, mở một tiến trình web nội bộ ở cổng khác và trỏ kết nối đến database có tên trong kết quả. Tắt worker email và VNPAY cho tiến trình diễn tập. Kiểm tra `/health/database`, đăng nhập với tài khoản demo, tìm lịch bay rồi đặt vé và tải PDF.
+Để thử bản đã phục hồi, mở một tiến trình web nội bộ ở cổng khác và trỏ kết nối đến database có tên trong kết quả. Tắt worker email cho tiến trình diễn tập. Kiểm tra `/health/database`, đăng nhập với tài khoản demo, tìm lịch bay rồi đặt vé và tải PDF.
 
 File dump chứa dữ liệu khách hàng nên để ở thư mục hạn chế truy cập. Sao lưu riêng thư mục khóa Data Protection (mặc định `App_Data/keys`) và cấu hình triển khai trong kho bảo mật của bạn. Cần khôi phục đúng bộ khóa để đọc thư đang chờ và duy trì các cookie cùng liên kết đã cấp.

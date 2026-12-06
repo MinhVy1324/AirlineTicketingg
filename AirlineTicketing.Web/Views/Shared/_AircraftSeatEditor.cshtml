@@ -1,0 +1,73 @@
+@model AircraftSeatEditorViewModel
+@{
+    var totalSeats = Model.TotalSeats > 0 ? Model.TotalSeats : 180;
+    var rowCount = AircraftSeatLayout.RowCount(totalSeats);
+    var businessCount = AircraftSeatLayout.CountBusinessSeats(Model.BusinessSeatsCsv, totalSeats);
+    var economyCount = Math.Max(0, totalSeats - businessCount);
+}
+<div class="aircraft-seat-editor"
+     data-aircraft-seat-editor
+     data-seat-count-selector="@Model.SeatCountInputSelector"
+     data-initial-seats="@totalSeats">
+    <input type="hidden" name="@Model.FieldName" value="@Model.BusinessSeatsCsv" data-business-input />
+
+    <div class="aircraft-seat-editor__head">
+        <div>
+            <h3 class="aircraft-seat-editor__title">@T("Sơ đồ ghế hạng Thương gia (Business)", "Business Class seat layout")</h3>
+            <p class="av-caption">@T("Bấm từng ghế hoặc bấm số hàng để chuyển đổi Thương gia / Phổ thông. Giá hạng Thương gia bằng 200% hạng Phổ thông.", "Click any seat or row number to toggle Business / Economy. Business fare is 200% of Economy.")</p>
+        </div>
+        <div class="aircraft-seat-editor__stats">
+            <span class="av-badge av-badge--warning" data-business-count>
+                @T($"Thương gia: {businessCount} ghế", $"Business: {businessCount} seats")
+            </span>
+            <span class="av-badge av-badge--neutral" data-economy-count>
+                @T($"Phổ thông: {economyCount} ghế", $"Economy: {economyCount} seats")
+            </span>
+        </div>
+    </div>
+
+    <div class="aircraft-seat-editor__bulk">
+        <div class="aircraft-seat-editor__bulk-group">
+            <span class="av-label">@T("Tạo ghế thương gia hàng loạt", "Bulk Business seats")</span>
+            <div class="aircraft-seat-editor__bulk-row">
+                <label class="aircraft-seat-editor__mini-field">
+                    <span>@T("Từ hàng", "From row")</span>
+                    <input type="number" min="1" max="@Math.Max(1, rowCount)" value="1" data-bulk-from />
+                </label>
+                <label class="aircraft-seat-editor__mini-field">
+                    <span>@T("Đến hàng", "To row")</span>
+                    <input type="number" min="1" max="@Math.Max(1, rowCount)" value="@Math.Min(5, Math.Max(1, rowCount))" data-bulk-to />
+                </label>
+                <button type="button" class="av-btn av-btn--primary av-btn--sm" data-bulk-apply="business">
+                    @Html.Icon("plus", 14)
+                    <span>@T("Tạo ghế thương gia hàng loạt", "Set rows as Business")</span>
+                </button>
+                <button type="button" class="av-btn av-btn--outline av-btn--sm" data-bulk-apply="economy">
+                    @T("Chuyển về Phổ thông", "Reset rows to Economy")
+                </button>
+            </div>
+        </div>
+
+        <div class="aircraft-seat-editor__presets">
+            <button type="button" class="av-btn av-btn--outline av-btn--sm" data-bulk-preset="5">@T("5 hàng đầu (mặc định)", "First 5 rows (default)")</button>
+            <button type="button" class="av-btn av-btn--outline av-btn--sm" data-bulk-preset="3">@T("3 hàng đầu", "First 3 rows")</button>
+            <button type="button" class="av-btn av-btn--outline av-btn--sm" data-bulk-preset="2">@T("2 hàng đầu", "First 2 rows")</button>
+            <button type="button" class="av-btn av-btn--ghost av-btn--sm" data-bulk-preset="0">@T("Bỏ hết Thương gia", "Clear all Business")</button>
+        </div>
+    </div>
+
+    <div class="aircraft-seat-editor__legend">
+        <span><i class="ase-key ase-key--business"></i>@T("Thương gia (Business · 200%)", "Business (200%)")</span>
+        <span><i class="ase-key ase-key--economy"></i>@T("Phổ thông (Economy · 100%)", "Economy (100%)")</span>
+        <span class="av-caption">@T("Mẹo: bấm số hàng ở giữa để chọn nhanh cả hàng", "Tip: click a row number to toggle the entire row")</span>
+    </div>
+
+    <div class="aircraft-seat-editor__cabin">
+        <div class="aircraft-seat-editor__cols" aria-hidden="true">
+            <span>A</span><span>B</span><span>C</span>
+            <span>@T("Hàng", "Row")</span>
+            <span>D</span><span>E</span><span>F</span>
+        </div>
+        <div class="aircraft-seat-editor__grid" data-seat-editor-grid></div>
+    </div>
+</div>

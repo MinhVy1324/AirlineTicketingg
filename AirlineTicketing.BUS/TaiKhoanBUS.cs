@@ -20,7 +20,8 @@ public sealed class TaiKhoanBUS(AppDbContext db, TimeProvider clock)
     public async Task<bool> TaoKhachHangAsync(string tenDangNhap, string matKhau, CancellationToken ct)
     {
         var username = tenDangNhap.ToLowerInvariant();
-        if (await db.TaiKhoans.AnyAsync(a => a.TenDangNhap.ToLower() == username, ct)) return false;
+        if (await db.TaiKhoans.AnyAsync(a => a.TenDangNhap == username || a.TenDangNhap.ToLower() == username, ct))
+            return false;
         db.TaiKhoans.Add(new TaiKhoan
         {
             TenDangNhap = username,
@@ -47,7 +48,8 @@ public sealed class TaiKhoanBUS(AppDbContext db, TimeProvider clock)
     {
         var hash = PasswordHelper.Hash(matKhau);
         return await ActiveCustomer(account.Id)
-            .Where(a => a.MatKhauHash == account.MatKhauHash && a.Email == account.Email)
+            .Where(a => a.MatKhauHash == account.MatKhauHash && a.Email == account.Email
+                && a.GmailLienHe == account.GmailLienHe)
             .ExecuteUpdateAsync(update => update.SetProperty(a => a.MatKhauHash, hash), ct) == 1;
     }
 
@@ -55,8 +57,10 @@ public sealed class TaiKhoanBUS(AppDbContext db, TimeProvider clock)
     {
         var identifier = tenDangNhap.ToLowerInvariant();
         var account = await db.TaiKhoans.AsNoTracking()
-            .FirstOrDefaultAsync(a => a.TenDangNhap.ToLower() == identifier
-                || (!a.Email.EndsWith(TaiKhoan.InternalEmailSuffix) && a.Email.ToLower() == identifier), ct);
+            .Where(a => a.TenDangNhap == identifier || a.TenDangNhap.ToLower() == identifier
+                || (!a.Email.EndsWith(TaiKhoan.InternalEmailSuffix) && a.Email.ToLower() == identifier))
+            .OrderByDescending(a => a.TenDangNhap == identifier)
+            .FirstOrDefaultAsync(ct);
         if (account is null || !PasswordHelper.Verify(matKhau, account.MatKhauHash))
         {
             await GhiNhatKyAsync(null, tenDangNhap, "Khách", "Đăng nhập thất bại", tenDangNhap,

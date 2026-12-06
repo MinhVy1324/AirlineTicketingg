@@ -69,11 +69,14 @@ public sealed class SearchFormModel
 
 public sealed record DestinationCard(string Name, string Code, decimal FromPrice, string ImageFile);
 
+public sealed record AirportPickerModel(string Field, string Label, string Value, IReadOnlyList<AirportInfo> Airports);
+
 public sealed class HomeViewModel
 {
     public string CustomerName { get; init; } = "Minh Anh";
     public string CustomerInitials { get; init; } = "MA";
     public SearchFormModel Search { get; init; } = new();
+    public IReadOnlyList<AirportInfo> Airports { get; init; } = [];
     public IReadOnlyList<DestinationCard> Destinations { get; init; } = Array.Empty<DestinationCard>();
 }
 
@@ -174,12 +177,22 @@ public sealed record FlightCardModel(FlightOffer Flight, bool Expanded = false, 
     public string? PartySummary { get; init; }
 }
 
+public sealed record SuggestedPromotion(
+    string Code,
+    string Name,
+    decimal EstimatedDiscount,
+    bool IsPersonal,
+    bool IsOneUsePerAccount,
+    decimal? AnnualSpendThreshold,
+    string RuleSummary);
+
 public sealed class BookingViewModel
 {
     public FlightOffer Flight { get; init; } = null!;
     public FlightSearchCriteria Criteria { get; init; } = new();
     public PriceSummary Price { get; init; } = new();
     public PassengerFormModel Passenger { get; init; } = new();
+    public AccountAutofillProfile? AccountAutofill { get; set; }
     public string SeatCode { get; init; } = "18A";
     public string SeatPosition { get; init; } = "Cạnh cửa sổ";
     public IReadOnlyList<SeatRow> SeatRows { get; init; } = Array.Empty<SeatRow>();
@@ -196,8 +209,12 @@ public sealed class BookingViewModel
     public string SelectedPayment { get; set; } = "card";
     public string? PendingPayment { get; set; }
     public string DemoCard { get; set; } = "visa";
+    public string CardNumber { get; set; } = string.Empty;
+    public string CardHolder { get; set; } = string.Empty;
+    public string CardExpiry { get; set; } = string.Empty;
     public string? PaymentError { get; set; }
     public bool CanEditPromotion { get; init; }
+    public IReadOnlyList<SuggestedPromotion> EligiblePromotions { get; set; } = Array.Empty<SuggestedPromotion>();
 
     /// <summary>Lỗi nghiệp vụ khi đặt vé (ví dụ hành khách đã có vé trên chuyến bay).</summary>
     public string? BookingError { get; set; }

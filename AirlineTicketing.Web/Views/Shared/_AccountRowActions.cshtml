@@ -1,0 +1,6 @@
+@model (string Name, bool IsLocked, string EditUrl, string StatusUrl, string InfoUrl)
+<div class="account-row-actions" role="group" aria-label="@T($"Thao tác cho {Model.Name}", $"Actions for {Model.Name}")">
+    <a href="@Model.EditUrl" aria-haspopup="dialog">@T("Chỉnh sửa", "Edit")</a>
+    <a href="@Model.StatusUrl" aria-haspopup="dialog" class="@(Model.IsLocked ? "account-unlock" : "account-lock")">@(Model.IsLocked ? T("Mở khóa", "Unlock") : T("Khóa", "Lock"))</a>
+    <a href="@Model.InfoUrl" aria-haspopup="dialog">@T("Xem thông tin", "View details")</a>
+</div>

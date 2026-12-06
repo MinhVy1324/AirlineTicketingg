@@ -121,44 +121,6 @@
                 <article class="av-card admin-card">
                     <div class="av-card__body admin-card__body admin-setting-card">
                         <div class="admin-card__head-main">
-                            <h2 class="admin-setting-title">@Model.PaymentTitle</h2>
-                        </div>
-
-                        <div class="admin-card__head">
-                            <span class="av-strong">@Model.Payment.Name</span>
-                            <span class="av-badge av-badge--@Model.Payment.StatusTone">@Model.Payment.StatusText</span>
-                        </div>
-
-                        <div class="admin-spec-list">
-                            <div class="admin-spec-row">
-                                <span class="admin-spec-row__label">@Model.Payment.EnvironmentLabel</span>
-                                <span class="admin-spec-row__value">@Model.Payment.Environment</span>
-                            </div>
-                        </div>
-
-                        <label class="av-field">
-                            <span class="av-label">@Model.Payment.MerchantLabel</span>
-                            <span class="av-control">
-                                <input type="text" value="@Model.Payment.MerchantId" />
-                            </span>
-                        </label>
-
-                        <label class="av-field">
-                            <span class="av-label">@Model.Payment.SecretLabel</span>
-                            <span class="av-control">
-                                <input type="text" value="@Model.Payment.SecretMasked" readonly />
-                                @Html.Icon("lock", 17)
-                            </span>
-                            <span class="av-field__hint">@Model.Payment.Note</span>
-                        </label>
-
-                        <button type="button" class="av-btn av-btn--outline av-btn--sm">@Model.Payment.CheckText</button>
-                    </div>
-                </article>
-
-                <article class="av-card admin-card">
-                    <div class="av-card__body admin-card__body admin-setting-card">
-                        <div class="admin-card__head-main">
                             <h2 class="admin-setting-title">@Model.NotificationTitle</h2>
                         </div>
 

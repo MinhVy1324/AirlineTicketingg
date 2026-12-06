@@ -1,24 +1,162 @@
-@model BookingPromotion
-@{ ViewData["Title"] = T("Ưu đãi đặt vé", "Booking offers"); }
-<article class="av-page av-container">
-    <section class="av-card policy-card">
-        <div class="av-card__body av-card__stack">
+@model IReadOnlyList<KhuyenMai>
+@inject BookingPromotion Promotions
+@{
+    ViewData["Title"] = T("Ưu đãi đặt vé", "Booking offers");
+    ViewData["Nav"] = "offers";
+}
+
+<article class="av-page av-container offers-page">
+    <section class="offers-hero">
+        <div class="offers-hero__main">
+            <span class="offers-hero__eyebrow">
+                @Html.Icon("ticket-percent", 16)
+                <span>@T("ƯU ĐÃI ĐANG ÁP DỤNG", "ACTIVE PROMOTIONS")</span>
+            </span>
             <h1 class="av-page-title">@ViewData["Title"]</h1>
-            @if (Model.IsActive)
+            <p class="av-page-subtitle">
+                @T("Sao chép mã phù hợp và nhập ở bước Kiểm tra & thanh toán để giảm trực tiếp phí dịch vụ cho đặt chỗ của bạn.",
+                   "Copy an eligible code and enter it at Review & pay to save directly on your booking service fee.")
+            </p>
+        </div>
+        <div class="offers-hero__actions">
+            <span class="av-badge av-badge--info">@T($"{Model.Count} ưu đãi đang mở", $"{Model.Count} active offers")</span>
+            <a class="av-btn av-btn--primary" href="/#tim-chuyen">
+                @Html.Icon("plane-takeoff", 17)
+                <span>@T("Tìm chuyến bay", "Find flights")</span>
+            </a>
+        </div>
+    </section>
+
+    @if (Model.Count == 0)
+    {
+        <section class="av-card">
+            <div class="av-empty">
+                <span class="av-empty__icon">@Html.Icon("ticket-percent", 26)</span>
+                <h2 class="av-empty__title">@T("Hiện chưa có ưu đãi đang áp dụng", "No active offers right now")</h2>
+                <p class="av-empty__text">@T("Quay lại sau hoặc tiếp tục tìm chuyến bay với giá tốt nhất.", "Check back later or search for flights at the best available fares.")</p>
+                <a class="av-btn av-btn--primary" href="/#tim-chuyen">@T("Tìm chuyến bay", "Find flights")</a>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="offer-grid" aria-label="@T("Danh sách mã khuyến mãi", "Available promo codes")">
+            @foreach (var offer in Model)
             {
-                <h2 class="av-title-20">@BookingPromotion.Code · @T("Giảm đến", "Save up to") @Money.Vnd(BookingPromotion.MaximumDiscount)</h2>
-                <p>@T(
-                    $"Dùng cho đơn từ {Money.Vnd(BookingPromotion.Minimum)} trước giảm giá, có phí dịch vụ. Mức giảm tối đa bằng phí dịch vụ của đơn.",
-                    $"Available on bookings from {Money.Vnd(BookingPromotion.Minimum)} before discounts when there is a service fee. The discount is capped at that fee.")</p>
-                <p>@T(
-                    $"Nhập mã ở bước Kiểm tra & thanh toán trước khi tạo giao dịch. Ưu đãi áp dụng một lần trên mỗi mã đặt chỗ đến hết {Model.EndsAtText} (giờ Việt Nam). Nếu chỉnh sửa hành khách hoặc dịch vụ và tạo đặt chỗ mới, hãy áp dụng mã lại.",
-                    $"Enter the code at Review and pay before creating a transaction. The offer can be used once per booking through {Model.EndsAtText} (Vietnam time). Apply it again if you create a new booking after editing passengers or services.")</p>
+                <article class="av-card offer-card">
+                    <header class="offer-card__banner">
+                        <div class="offer-card__discount">
+                            @if (offer.PhanTramGiam is > 0)
+                            {
+                                <span class="offer-card__kicker">@T($"GIẢM {offer.PhanTramGiam}% HÓA ĐƠN", $"SAVE {offer.PhanTramGiam}% ON INVOICE")</span>
+                                <strong class="offer-card__amount">@T("Tối đa", "Up to") @Money.Vnd(offer.GiamToiDa)</strong>
+                            }
+                            else
+                            {
+                                <span class="offer-card__kicker">@T("GIẢM ĐẾN", "SAVE UP TO")</span>
+                                <strong class="offer-card__amount">@Money.Vnd(offer.GiamToiDa)</strong>
+                            }
+                        </div>
+                        <span class="offer-card__pill">@(offer.KhachHangId.HasValue ? T("Mã thưởng riêng của bạn", "Personal VIP reward") : T("Đang áp dụng", "Active"))</span>
+                    </header>
+
+                    <div class="offer-card__codebar">
+                        <div class="offer-card__code-box">
+                            <span class="offer-card__code-label">@T("Mã ưu đãi", "Promo code")</span>
+                            <strong class="offer-card__code">@offer.Ma</strong>
+                        </div>
+                        <button type="button"
+                                class="av-btn av-btn--outline av-btn--sm offer-card__copy"
+                                data-copy-value="@offer.Ma"
+                                data-copy-message="@T($"Đã sao chép mã {offer.Ma}.", $"Copied code {offer.Ma}.")"
+                                hidden>
+                            @T("Sao chép mã", "Copy code")
+                        </button>
+                    </div>
+
+                    <div class="offer-card__body">
+                        <h2 class="offer-card__title">@offer.Ten</h2>
+
+                        <ul class="offer-card__meta" role="list">
+                            <li>
+                                @Html.Icon("wallet", 15)
+                                <span>@T("Đơn tối thiểu:", "Min. booking:") <strong>@Money.Vnd(offer.DonToiThieu)</strong></span>
+                            </li>
+                            <li>
+                                @Html.Icon("calendar", 15)
+                                <span>@T("Hạn dùng:", "Valid through:") <strong>@Promotions.EndText(offer)</strong></span>
+                            </li>
+                            @if (offer.ChiDungMotLanMoiTaiKhoan)
+                            {
+                                <li>
+                                    @Html.Icon("users", 15)
+                                    <span>@T("Giới hạn:", "Limit:") <strong>@T("Chỉ dùng 1 lần / tài khoản", "1 use per account")</strong></span>
+                                </li>
+                            }
+                            @if (offer.NguongChiTieuNam is > 0)
+                            {
+                                <li>
+                                    @Html.Icon("trending-up", 15)
+                                    <span>@T("Điều kiện chi tiêu năm:", "Annual spend:") <strong>@T($"Từ {Money.Vnd(offer.NguongChiTieuNam.Value)} / năm", $"From {Money.Vnd(offer.NguongChiTieuNam.Value)} / year")</strong></span>
+                                </li>
+                            }
+                        </ul>
+
+                        <p class="offer-card__desc">
+                            @if (offer.PhanTramGiam is > 0)
+                            {
+                                @T($"Giảm {offer.PhanTramGiam}% tổng giá trị hóa đơn trước giảm giá (tối đa {Money.Vnd(offer.GiamToiDa)}) cho đơn từ {Money.Vnd(offer.DonToiThieu)}.",
+                                   $"Save {offer.PhanTramGiam}% off the booking subtotal (up to {Money.Vnd(offer.GiamToiDa)}) on orders from {Money.Vnd(offer.DonToiThieu)}.")
+                            }
+                            else
+                            {
+                                @T($"Dùng cho đơn từ {Money.Vnd(offer.DonToiThieu)} trước giảm giá, có phí dịch vụ. Mức giảm tối đa bằng phí dịch vụ của đơn.",
+                                   $"Available on bookings from {Money.Vnd(offer.DonToiThieu)} before discounts when there is a service fee. The discount is capped at that fee.")
+                            }
+                        </p>
+                        <p class="offer-card__note">
+                            @T("Áp dụng một lần trên mỗi mã đặt chỗ (giờ Việt Nam). Nếu chỉnh sửa hành khách hoặc dịch vụ và tạo đặt chỗ mới, hãy áp dụng mã lại.",
+                               "Valid once per booking (Vietnam time). Apply it again if you create a new booking after editing passengers or services.")
+                        </p>
+                    </div>
+
+                    <footer class="offer-card__foot">
+                        <a class="av-btn av-btn--primary av-btn--sm" href="/#tim-chuyen">
+                            @T("Đặt vé ngay", "Book now")
+                            @Html.Icon("arrow-right", 15)
+                        </a>
+                    </footer>
+                </article>
             }
-            else
-            {
-                <p>@T($"Ưu đãi {BookingPromotion.Code} đã kết thúc.", $"Offer {BookingPromotion.Code} has ended.")</p>
-            }
-            <p><a class="av-btn av-btn--primary" href="/#tim-chuyen">@T("Tìm chuyến bay", "Find flights")</a></p>
+        </section>
+    }
+
+    <section class="av-card offer-guide" aria-labelledby="offer-guide-title">
+        <div class="av-card__body">
+            <h2 class="av-card__title" id="offer-guide-title">@T("Cách áp dụng mã khuyến mãi", "How to use a promo code")</h2>
+            <ol class="offer-steps">
+                <li>
+                    <span class="offer-steps__num">1</span>
+                    <div>
+                        <strong>@T("Chọn & sao chép mã", "Pick & copy a code")</strong>
+                        <p>@T("Chọn mã phù hợp với giá trị đơn hàng dự kiến của bạn.", "Choose an offer matching your expected booking value.")</p>
+                    </div>
+                </li>
+                <li>
+                    <span class="offer-steps__num">2</span>
+                    <div>
+                        <strong>@T("Tìm chuyến & nhập hành khách", "Find flights & add passengers")</strong>
+                        <p>@T("Chọn hành trình một chiều hoặc khứ hồi và điền thông tin hành khách.", "Select a one-way or round-trip itinerary and enter passenger details.")</p>
+                    </div>
+                </li>
+                <li>
+                    <span class="offer-steps__num">3</span>
+                    <div>
+                        <strong>@T("Nhập mã khi thanh toán", "Apply at checkout")</strong>
+                        <p>@T("Dán mã tại bước Kiểm tra & thanh toán trước khi xác nhận giao dịch.", "Paste the code on the Review & pay step before confirming payment.")</p>
+                    </div>
+                </li>
+            </ol>
         </div>
     </section>
 </article>

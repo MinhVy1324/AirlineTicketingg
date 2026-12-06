@@ -1,0 +1,20 @@
+@model (string Title, string Target, IEnumerable<(string Value, string Label)> Choices)
+@{
+    var choiceList = Model.Choices as IReadOnlyList<(string Value, string Label)> ?? Model.Choices.ToList();
+}
+<details class="quick-lookup" data-lookup-target="@Model.Target">
+    <summary class="av-btn av-btn--outline av-btn--sm" title="@Model.Title" aria-label="@Model.Title" aria-haspopup="listbox">•••</summary>
+    <div class="quick-lookup-panel">
+        <label class="av-field">
+            <span class="av-label">@Model.Title</span>
+            <input type="search" class="quick-query" placeholder="@T("Nhập để tìm nhanh…", "Type to filter…")" autocomplete="off" />
+        </label>
+        <div class="quick-options" role="listbox" aria-label="@Model.Title">
+            @foreach (var choice in choiceList)
+            {
+                <button type="button" role="option" data-choice="@choice.Value">@choice.Label</button>
+            }
+        </div>
+        <small class="quick-empty" hidden>@T("Không có kết quả phù hợp.", "No matching items.")</small>
+    </div>
+</details>

@@ -106,6 +106,6 @@ compose.yaml                # PostgreSQL + migrate + 4 web instance
 
 ## Giới hạn của bản demo
 
-Bản này phục vụ **demo/báo cáo** với thẻ mô phỏng nội bộ và tùy chọn [VNPAY Sandbox](docs/VNPAY-SANDBOX.md),
-email mặc định ghi ra outbox (có thể cấu hình SMTP), mỗi đơn tối đa 9 khách và hỗ trợ khứ hồi. Hạng Thương gia dùng chung sơ đồ ghế theo giá demo; đổi riêng khách/chặng chưa hỗ trợ. Báo cáo theo ngày giao dịch/phát hành vé, phân quyền cố định 03 vai trò; lịch tàu bay chưa tính thời gian quay đầu. Chi tiết và cách trình bày khi bảo vệ:
+Bản này phục vụ **demo/báo cáo** với thẻ mô phỏng nội bộ, chuyển khoản VietQR đối soát thủ công và tiền mặt tại quầy,
+email mặc định ghi ra outbox (có thể cấu hình SMTP), mỗi đơn tối đa 9 khách và hỗ trợ khứ hồi. Hạng Thương gia dùng chung sơ đồ ghế theo giá demo; đổi riêng khách/chặng chưa hỗ trợ. Báo cáo theo ngày giao dịch/phát hành vé, Admin có thể cấp vai trò và chọn quyền vận hành, khuyến mãi hoặc quản lý khách hàng cho từng Manager; lịch tàu bay chưa tính thời gian quay đầu. Chi tiết và cách trình bày khi bảo vệ:
 [Checklist — Giới hạn đã biết](docs/DEMO-CHECKLIST.md#8-giới-hạn-đã-biết-của-bản-demo).

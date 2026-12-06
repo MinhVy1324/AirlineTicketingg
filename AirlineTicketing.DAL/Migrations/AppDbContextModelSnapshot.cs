@@ -340,7 +340,7 @@ namespace AirlineTicketing.DAL.Migrations
                         {
                             t.HasCheckConstraint("CK_DatVe_DonViTienTe", "\"DonViTienTe\" ~ '^[A-Z]{3}$'");
 
-                            t.HasCheckConstraint("CK_DatVe_GiamGia", "\"GiamGia\" BETWEEN 0 AND \"PhiDichVu\"");
+                            t.HasCheckConstraint("CK_DatVe_GiamGia", "\"GiamGia\" >= 0");
 
                             t.HasCheckConstraint("CK_DatVe_Phi", "\"ThuePhi\" >= 0 AND \"PhiDichVu\" >= 0 AND \"PhiHanhLy\" >= 0");
 
@@ -687,6 +687,53 @@ namespace AirlineTicketing.DAL.Migrations
                     b.ToTable("KhachHangs");
                 });
 
+            modelBuilder.Entity("AirlineTicketing.Domain.KhuyenMai", b =>
+                {
+                    b.Property<string>("Ma")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<bool>("ChiDungMotLanMoiTaiKhoan")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("DaKhoa")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("DenNgay")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("DonToiThieu")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("GiamToiDa")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("KhachHangId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MaNguon")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<decimal?>("NguongChiTieuNam")
+                        .HasColumnType("numeric");
+
+                    b.Property<int?>("PhanTramGiam")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Ten")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateOnly>("TuNgay")
+                        .HasColumnType("date");
+
+                    b.HasKey("Ma");
+
+                    b.ToTable("KhuyenMais");
+                });
+
             modelBuilder.Entity("AirlineTicketing.Domain.LichSuDatVe", b =>
                 {
                     b.Property<long>("Id")
@@ -752,6 +799,10 @@ namespace AirlineTicketing.DAL.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(true);
+
+                    b.Property<string>("GheThuongGia")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
 
                     b.Property<string>("HangSanXuat")
                         .IsRequired()
@@ -923,14 +974,14 @@ namespace AirlineTicketing.DAL.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<string>("GmailLienHe")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
                     b.Property<string>("HoTen")
                         .IsRequired()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
-
-                    b.Property<string>("GmailLienHe")
-                        .HasMaxLength(254)
-                        .HasColumnType("character varying(254)");
 
                     b.Property<int?>("KhachHangId")
                         .HasColumnType("integer");
@@ -951,6 +1002,9 @@ namespace AirlineTicketing.DAL.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int>("QuyenQuanLy")
+                        .HasColumnType("integer");
 
                     b.Property<string>("SoDienThoai")
                         .HasMaxLength(20)
@@ -985,7 +1039,7 @@ namespace AirlineTicketing.DAL.Migrations
                         {
                             t.HasCheckConstraint("CK_TaiKhoan_TrangThai", "\"TrangThai\" IN ('HoatDong', 'BiKhoa')");
 
-                            t.HasCheckConstraint("CK_TaiKhoan_VaiTro", "\"VaiTro\" IN ('Admin', 'Manager', 'KhachHang')");
+                            t.HasCheckConstraint("CK_TaiKhoan_VaiTro", "\"VaiTro\" IN ('Admin', 'Manager', 'KhachHang', 'Staff')");
                         });
                 });
 

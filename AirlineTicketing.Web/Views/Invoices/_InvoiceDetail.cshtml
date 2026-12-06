@@ -1,0 +1,120 @@
+@model InvoiceDetail
+@{
+    var booking = Model.Booking;
+    string Amount(decimal amount) => Model.Amount(amount);
+}
+<div class="invoice-selection" id="invoice-selection">
+    <div class="invoice-print-head" aria-hidden="true">
+        <div>
+            <strong>AeroViet</strong>
+            <h2>@T("HÓA ĐƠN BÁN VÉ MÁY BAY", "AIRLINE TICKET INVOICE")</h2>
+        </div>
+        <div class="invoice-print-head__meta">
+            <span>@T("Số HĐ", "Invoice no."): <strong>HD-@booking.MaDatVe</strong></span>
+            <span>PNR: <strong>@booking.MaDatVe</strong></span>
+            <span>@T("Ngày in", "Printed"): @InvoiceDetail.DateTimeText(DateTimeOffset.UtcNow) (UTC+7)</span>
+        </div>
+    </div>
+    <section class="av-card invoice-summary" aria-labelledby="invoice-summary-title">
+        <header class="invoice-summary__head">
+            <h2 class="invoice-section-title" id="invoice-summary-title">@Html.Icon("wallet", 18) @T("Tóm tắt thanh toán", "Payment summary")</h2>
+            <span class="invoice-reference">PNR · @booking.MaDatVe</span>
+        </header>
+        <dl class="invoice-totals">
+            <div><dt>@T("Tổng đặt vé", "Booking total")</dt><dd>@Amount(booking.TongTien)</dd></div>
+            <div><dt>@T("Đã thu", "Collected")</dt><dd>@Amount(Model.Collected)</dd></div>
+            <div><dt>@T("Đã hoàn", "Refunded")</dt><dd>@Amount(Model.Refunded)</dd></div>
+            <div><dt>@T("Thu ròng", "Net collected")</dt><dd>@Amount(Model.Collected - Model.Refunded)</dd></div>
+        </dl>
+        @if (Model.Collections.Count > 0)
+        {
+            var lastCollection = Model.Collections.Max(p => p.NgayHoanTat ?? p.NgayTao);
+            <p class="invoice-summary__last">@Html.Icon("clock", 14) @T("Lần thu gần nhất", "Last collection") · @InvoiceDetail.DateTimeText(lastCollection)</p>
+        }
+    </section>
+    <section class="av-card invoice-detail" aria-labelledby="invoice-detail-title">
+        <header class="invoice-detail__header">
+            <div>
+                <h2 id="invoice-detail-title">@T("Chi tiết hóa đơn", "Invoice details")</h2>
+                <p class="av-page-subtitle">@T("Đặt lúc", "Booked at") @InvoiceDetail.DateTimeText(booking.NgayDat)</p>
+            </div>
+            <div class="invoice-detail__actions">
+                <a class="av-btn av-btn--outline av-btn--sm" asp-controller="PaymentLedger" asp-action="Index" asp-route-q="@booking.MaDatVe">@T("Đối soát", "Reconcile")</a>
+                <a class="av-btn av-btn--outline av-btn--sm" asp-action="Download" asp-route-ma="@booking.MaDatVe" asp-route-print="true" target="_blank" rel="noopener">@Html.Icon("scroll-text", 16) @T("In hóa đơn", "Print invoice")</a>
+                <button type="button" class="av-btn av-btn--outline av-btn--sm" onclick="window.print()">@Html.Icon("scroll-text", 16) @T("In nhanh", "Quick print")</button>
+                <a class="av-btn av-btn--primary av-btn--sm" asp-action="Download" asp-route-ma="@booking.MaDatVe" data-feedback-download>
+                    @Html.Icon("download", 16) @T("Tải báo cáo PDF", "Download PDF report")
+                </a>
+            </div>
+        </header>
+        <div class="av-card__body av-card__stack">
+        <dl class="invoice-facts">
+            <div><dt>@T("Người liên hệ", "Booking contact")</dt><dd class="invoice-name">@((booking.TenLienHe ?? booking.KhachHang.HoTen).ToUpperInvariant())</dd></div>
+            <div><dt>Email</dt><dd>@(booking.EmailLienHe ?? booking.KhachHang.Email)</dd></div>
+            <div><dt>@T("Điện thoại", "Phone")</dt><dd>@(string.IsNullOrWhiteSpace(booking.SoDienThoaiLienHe) ? (string.IsNullOrWhiteSpace(booking.KhachHang.SoDienThoai) ? "—" : booking.KhachHang.SoDienThoai) : booking.SoDienThoaiLienHe)</dd></div>
+            <div><dt>@T("Hành khách / chặng bay", "Passengers / flight legs")</dt><dd>@booking.Ves.Select(v => v.HanhKhachId).Distinct().Count() / @booking.Ves.Select(v => v.ChuyenBayId).Distinct().Count()</dd></div>
+            @if (booking.NgayXacNhan is { } confirmed)
+            {
+                <div><dt>@T("Xác nhận đặt chỗ", "Booking confirmed")</dt><dd>@InvoiceDetail.DateTimeText(confirmed)</dd></div>
+            }
+            @if (booking.GiamGia > 0)
+            {
+                <div><dt>@T("Ưu đãi áp dụng", "Discount applied") @booking.MaKhuyenMai</dt><dd>−@Amount(booking.GiamGia)</dd></div>
+            }
+        </dl>
+        <h3 class="av-section-title invoice-section-title" id="invoice-items">@Html.Icon("plane-takeoff", 18) @T("Vé và chặng bay", "Tickets and flight legs")</h3>
+        @foreach (var leg in booking.Ves.OrderBy(v => v.ChuyenBay.GioKhoiHanh).ThenBy(v => v.Id).GroupBy(v => v.ChuyenBayId))
+        {
+            var flight = leg.First().ChuyenBay;
+            var route = flight.TuyenBay;
+            var schedule = new InvoiceFlight(flight.SoHieu, flight.HangHangKhong.TenHang, route.SanBayDi.MaSanBay,
+                route.SanBayDen.MaSanBay, flight.GioKhoiHanh, flight.GioHaCanh);
+            <div class="invoice-detail-leg"><partial name="_FlightLeg" model="schedule" /></div>
+        <div class="invoice-table-wrap" tabindex="0" role="region" aria-labelledby="invoice-items">
+            <table class="invoice-table" aria-labelledby="invoice-items">
+                <thead><tr>
+                    <th scope="col">@T("Hành khách / mã vé", "Passenger / ticket")</th>
+                    <th scope="col">@T("Ghế và hành lý", "Seat and baggage")</th>
+                    <th scope="col">@T("Trạng thái", "Status")</th>
+                    <th scope="col">@T("Giá vé và phí", "Fare and fees")</th>
+                </tr></thead>
+                <tbody>
+                @foreach (var ticket in leg)
+                {
+                    <tr>
+                        <th scope="row"><strong class="invoice-name">@ticket.HanhKhach.HoTen.ToUpperInvariant()</strong><small class="invoice-ticket-number">@ticket.MaVe</small></th>
+                        <td><strong>@T("Ghế", "Seat") @(string.IsNullOrEmpty(ticket.SoGhe) ? "—" : ticket.SoGhe)</strong>
+                            <small>@T("Xách tay", "Cabin") @ticket.HanhLyXachTayKg kg</small><small>@T("Ký gửi", "Checked") @ticket.HanhLyKyGuiKg kg</small></td>
+                        <td><span class="invoice-ticket-state" data-state="@ticket.TrangThai">@InvoiceDetail.TicketState(ticket.TrangThai)</span></td>
+                        <td><strong>@Amount(ticket.GiaVe)</strong><small>@T("Phí", "Fees") @Amount(InvoiceDetail.Fees(ticket))</small></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        }
+        <h3 class="av-section-title invoice-section-title" id="invoice-payments">@Html.Icon("wallet", 18) @T("Giao dịch đã hoàn tất", "Completed transactions")</h3>
+        <div class="invoice-table-wrap" tabindex="0" role="region" aria-labelledby="invoice-payments">
+            <table class="invoice-table" aria-labelledby="invoice-payments">
+                <thead><tr>
+                    <th scope="col">@T("Giao dịch", "Transaction")</th>
+                    <th scope="col">@T("Thời điểm (UTC+7)", "Time (UTC+7)")</th>
+                    <th scope="col">@T("Số tiền", "Amount")</th>
+                </tr></thead>
+                <tbody>
+                @foreach (var payment in Model.Collections)
+                {
+                    <tr><th scope="row">@T("Thu", "Collection")<small>@payment.NhaCungCap · @(payment.MaGiaoDich ?? "—")</small></th>
+                        <td>@InvoiceDetail.DateTimeText(payment.NgayHoanTat ?? payment.NgayTao)</td><td>@Amount(payment.SoTien)</td></tr>
+                }
+                @foreach (var refund in Model.Refunds)
+                {
+                    <tr><th scope="row">@T("Hoàn", "Refund")<small>@refund.NhaCungCap · @(refund.MaGiaoDich ?? "—")</small></th>
+                        <td>@InvoiceDetail.DateTimeText(refund.NgayHoanTat ?? refund.NgayTao)</td><td>@Amount(refund.SoTien)</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        </div>
+    </section>
+</div>

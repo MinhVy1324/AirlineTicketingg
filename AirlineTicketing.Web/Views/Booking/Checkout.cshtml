@@ -1,27 +1,25 @@
 @model BookingViewModel
-@inject BookingPromotion Promotion
-@using AirlineTicketing.Web.Infrastructure.Payments
-@inject Microsoft.Extensions.Options.IOptions<VnpayOptions> Vnpay
 @{
     var supportHotline = ViewData["SupportHotline"];
     ViewData["Title"] = T("Kiểm tra & thanh toán", "Review & pay");
     ViewData["Nav"] = "book";
     var flight = Model.Flight;
     var passengerName = Model.Passenger.FullName;
-    bool CanUse(string method) => (Model.PendingPayment is null || Model.PendingPayment == method)
-        && (method != "vnpay" || Vnpay.Value.Ready);
-    var methods = new[]
+    bool CanUse(string method) => Model.PendingPayment is null || (method == "transfer" && Model.PendingPayment == method);
+    var methods = new List<(string, string, string, string)>
     {
         ("card", T("Thẻ mô phỏng", "Test card"), T("Dùng Visa hoặc Mastercard mẫu", "Use a test Visa or Mastercard"), "credit-card"),
         ("transfer", "VietQR demo", T("Chờ nhân viên đối soát", "Staff verification required"), "qr"),
-        ("vnpay", "VNPAY Sandbox", Vnpay.Value.Ready ? T("Chuyển sang cổng thử nghiệm", "Go to the test gateway") : T("Chưa cấu hình cổng", "Gateway unavailable"), "wallet")
     };
+    if (User.CanSellAtCounter())
+        methods.Insert(0, ("cash", T("Tiền mặt tại quầy", "Cash at the counter"), T("Thu đủ tiền trước khi xác nhận xuất vé", "Collect the full amount before issuing tickets"), "wallet"));
+    var cashLabel = T($"Xác nhận đã thu {Money.Vnd(Model.Price.Total)} và xuất vé", $"Confirm receipt of {Money.Vnd(Model.Price.Total)} and issue tickets");
     var cardLabel = T($"Thanh toán mô phỏng {Money.Vnd(Model.Price.Total)}", $"Simulate payment of {Money.Vnd(Model.Price.Total)}");
     var transferLabel = Model.PendingPayment == "transfer" ? T("Mở lại mã QR demo", "Reopen demo QR code") : T("Mở mã QR demo", "Open demo QR code");
     var submitLabel = Model.SelectedPayment switch
     {
+        "cash" => cashLabel,
         "transfer" => transferLabel,
-        "vnpay" => T("Tiếp tục đến VNPAY Sandbox", "Continue to VNPAY Sandbox"),
         _ => cardLabel
     };
 }
@@ -45,6 +43,10 @@
         </div>
     </div>
 
+    @if (Model.PendingPayment == "unavailable")
+    {
+        <p class="av-alert av-alert--warning" role="alert">@T("Đặt chỗ có giao dịch đang chờ từ kênh đã ngừng hoạt động. Hãy liên hệ hỗ trợ và cung cấp mã đặt chỗ để đối chiếu trước khi thanh toán lại.", "This booking has a pending transaction from a retired channel. Contact support with your booking reference before paying again.")</p>
+    }
     @if (!string.IsNullOrWhiteSpace(Model.PaymentError))
     {
         <div class="av-alert av-alert--danger" role="alert" tabindex="-1" data-validation-summary>
@@ -80,22 +82,98 @@
     {
         <p class="av-alert av-alert--success" role="status">@BookingUiText.Text(promotionMessage)</p>
     }
-    @if (Model.CanEditPromotion && (Promotion.IsActive || Model.Price.Discount > 0))
+    @if (Model.CanEditPromotion)
     {
-        <form class="av-card passenger-block promotion-form" method="post" action="/dat-ve/khuyen-mai">
-            @Html.AntiForgeryToken()
-            <label class="av-field" for="promotion-code"><span class="av-label">@T("Mã ưu đãi", "Promo code")</span>
-                <span class="av-control"><input id="promotion-code" name="code" value="@Model.Price.PromotionCode" maxlength="30" autocomplete="off" /></span>
-            </label>
-            <div class="av-row av-gap-8 av-wrap">
-                <button class="av-btn av-btn--outline" type="submit">@T("Áp dụng", "Apply")</button>
-                @if (Model.Price.Discount > 0)
+        <section class="av-card passenger-block promotion-card">
+            <div class="promotion-card__head">
+                <div class="promotion-card__title-wrap">
+                    <span class="promotion-card__icon" aria-hidden="true">@Html.Icon("ticket-percent", 18)</span>
+                    <div>
+                        <h2 class="promotion-card__title">@T("Mã ưu đãi", "Promo code")</h2>
+                        <p class="promotion-card__sub">@T("Nhập mã giảm giá hoặc chọn nhanh từ các ưu đãi đủ điều kiện bên dưới.", "Enter a promo code or pick an eligible offer below.")</p>
+                    </div>
+                </div>
+                @if (Model.Price.Discount > 0 && !string.IsNullOrWhiteSpace(Model.Price.PromotionCode))
                 {
-                    <button class="av-btn av-btn--outline" type="submit" name="remove" value="true">@T("Bỏ mã", "Remove code")</button>
+                    <span class="promotion-card__active-pill">
+                        @Html.Icon("check", 14)
+                        @T($"Đang áp dụng {Model.Price.PromotionCode} · -{Money.Vnd(Model.Price.Discount)}", $"Applied {Model.Price.PromotionCode} · -{Money.Vnd(Model.Price.Discount)}")
+                    </span>
                 }
-                <a class="av-link" href="/khuyen-mai">@T("Điều kiện ưu đãi", "Promotion terms")</a>
             </div>
-        </form>
+
+            <form class="promotion-form" method="post" action="/dat-ve/khuyen-mai">
+                @Html.AntiForgeryToken()
+                <div class="promotion-form__input-wrap">
+                    <label class="av-sr-only" for="promotion-code">@T("Mã ưu đãi", "Promo code")</label>
+                    <input id="promotion-code" class="promotion-form__input" name="code" value="@Model.Price.PromotionCode" maxlength="30" autocomplete="off" placeholder="@T("Nhập mã ưu đãi (VD: AERONEW)...", "Enter promo code (e.g. AERONEW)...")" />
+                </div>
+                <div class="promotion-form__actions">
+                    <button class="av-btn av-btn--primary promotion-form__btn" type="submit">@T("Áp dụng", "Apply")</button>
+                    @if (Model.Price.Discount > 0)
+                    {
+                        <button class="av-btn av-btn--outline promotion-form__btn promotion-form__btn--remove" type="submit" name="remove" value="true">@T("Bỏ mã", "Remove")</button>
+                    }
+                </div>
+            </form>
+
+            @if (Model.EligiblePromotions.Count > 0)
+            {
+                <div class="promo-suggestions">
+                    <div class="promo-suggestions__head">
+                        <span class="promo-suggestions__title">
+                            @T("Ưu đãi bạn đủ điều kiện áp dụng", "Eligible offers for this booking")
+                        </span>
+                        <span class="promo-suggestions__count">
+                            @T($"{Model.EligiblePromotions.Count} mã khả dụng", $"{Model.EligiblePromotions.Count} available")
+                        </span>
+                    </div>
+                    <div class="promo-suggestions__list">
+                        @foreach (var item in Model.EligiblePromotions)
+                        {
+                            var isApplied = string.Equals(Model.Price.PromotionCode, item.Code, StringComparison.OrdinalIgnoreCase);
+                            <div class="promo-suggestion @(isApplied ? "is-applied" : null) @(item.IsPersonal ? "is-personal" : null)">
+                                <div class="promo-suggestion__top">
+                                    <div class="promo-suggestion__codes">
+                                        <span class="promo-suggestion__code">@item.Code</span>
+                                        @if (item.IsPersonal)
+                                        {
+                                            <span class="promo-suggestion__tag promo-suggestion__tag--vip">@T("Mã riêng", "VIP")</span>
+                                        }
+                                        @if (item.IsOneUsePerAccount)
+                                        {
+                                            <span class="promo-suggestion__tag">@T("1 lần / TK", "1 use")</span>
+                                        }
+                                    </div>
+                                    <span class="promo-suggestion__save">-@Money.Vnd(item.EstimatedDiscount)</span>
+                                </div>
+                                <div class="promo-suggestion__body">
+                                    <strong class="promo-suggestion__name">@item.Name</strong>
+                                    <span class="promo-suggestion__rule">@item.RuleSummary</span>
+                                </div>
+                                <div class="promo-suggestion__foot">
+                                    @if (isApplied)
+                                    {
+                                        <span class="promo-suggestion__applied">
+                                            @Html.Icon("check", 14)
+                                            @T("Đang áp dụng", "Applied")
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <form method="post" action="/dat-ve/khuyen-mai" class="promo-suggestion__form">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="code" value="@item.Code" />
+                                            <button type="submit" class="av-btn av-btn--primary av-btn--sm promo-suggestion__apply">@T("Áp dụng ngay", "Apply now")</button>
+                                        </form>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </section>
     }
 
     <form class="booking-layout" method="post" asp-controller="Booking" asp-action="Checkout"
@@ -173,32 +251,59 @@
                     </div>
                 </fieldset>
 
-                @if (Vnpay.Value.Ready || Model.PendingPayment == "vnpay")
-                {
-                    <div class="payment-fields @(Model.SelectedPayment != "vnpay" ? "is-hidden" : null)" data-vnpay-fields>
-                        @if (Vnpay.Value.Ready)
-                        {
-                            <p class="av-caption">@T("Bạn sẽ nhập thông tin thử nghiệm trên trang VNPAY Sandbox.", "Enter your test payment details on VNPAY Sandbox.")</p>
-                        }
-                        @if (Model.PendingPayment == "vnpay")
-                        {
-                            <a class="av-link" href="/dat-ve/vnpay/trang-thai">@T("Kiểm tra giao dịch đang chờ", "Check pending transaction")</a>
-                        }
-                    </div>
-                }
-
                 <div data-card-fields class="payment-fields @(Model.SelectedPayment != "card" ? "is-hidden" : null)">
                     <label class="av-field">
                         <span class="av-label">@T("Thẻ thử nghiệm", "Test card")</span>
                         <span class="av-control">
-                            <select name="demoCard">
+                            <select name="demoCard" data-demo-card-select>
                                 <option value="visa" selected="@(Model.DemoCard == "visa")">Visa •••• 4242</option>
                                 <option value="mastercard" selected="@(Model.DemoCard == "mastercard")">Mastercard •••• 4444</option>
+                                <option value="custom" selected="@(Model.DemoCard == "custom")">@T("Nhập thẻ khác (tự điền thông tin thẻ)", "Enter another card manually")</option>
                             </select>
                             @Html.Icon("chevron-down", 17)
                         </span>
                     </label>
-                    <p class="av-caption">@T("Chọn thẻ mẫu để mô phỏng thanh toán và phát hành vé.", "Choose a test card to simulate payment and issue tickets.")</p>
+                    <div data-custom-card-fields class="av-stack av-gap-12 @(Model.DemoCard != "custom" ? "is-hidden" : null)">
+                        <div class="form-grid form-grid--2">
+                            <label class="av-field">
+                                <span class="av-label">@T("Số thẻ", "Card number") <span class="req">*</span></span>
+                                <span class="av-control">
+                                    <input type="text" name="cardNumber" value="@Model.CardNumber" inputmode="numeric" maxlength="23"
+                                           placeholder="4242 4242 4242 4242" autocomplete="cc-number"
+                                           disabled="@(Model.SelectedPayment != "card" || Model.DemoCard != "custom")" required data-card-number-input />
+                                    @Html.Icon("credit-card", 17)
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Tên chủ thẻ", "Cardholder name") <span class="req">*</span></span>
+                                <span class="av-control">
+                                    <input type="text" name="cardHolder" value="@Model.CardHolder" maxlength="100"
+                                           placeholder="@T("NGUYEN MINH ANH", "NGUYEN MINH ANH")" autocomplete="cc-name"
+                                           data-booking-name autocapitalize="characters"
+                                           disabled="@(Model.SelectedPayment != "card" || Model.DemoCard != "custom")" required />
+                                </span>
+                            </label>
+                        </div>
+                        <div class="form-grid form-grid--2">
+                            <label class="av-field">
+                                <span class="av-label">@T("Ngày hết hạn (MM/YY)", "Expiry date (MM/YY)") <span class="req">*</span></span>
+                                <span class="av-control">
+                                    <input type="text" name="cardExpiry" value="@Model.CardExpiry" inputmode="numeric" maxlength="7"
+                                           placeholder="12/28" autocomplete="cc-exp"
+                                           disabled="@(Model.SelectedPayment != "card" || Model.DemoCard != "custom")" required />
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Mã CVV / CVC", "CVV / CVC") <span class="req">*</span></span>
+                                <span class="av-control">
+                                    <input type="password" name="cardCvv" inputmode="numeric" maxlength="4"
+                                           placeholder="123" autocomplete="cc-csc"
+                                           disabled="@(Model.SelectedPayment != "card" || Model.DemoCard != "custom")" required />
+                                </span>
+                            </label>
+                        </div>
+                    </div>
+                    <p class="av-caption">@T("Chọn thẻ mẫu hoặc chọn \"Nhập thẻ khác\" để tự điền thông tin thẻ mô phỏng thanh toán và phát hành vé.", "Choose a test card or enter another card to simulate payment and issue tickets.")</p>
                 </div>
 
                 <div class="payment-fields @(Model.SelectedPayment != "transfer" ? "is-hidden" : null)" data-transfer-fields>
@@ -222,8 +327,7 @@
                     </a>
                     <button type="submit" class="av-btn av-btn--primary av-btn--lg" disabled="@(!CanUse(Model.SelectedPayment))">
                         @Html.Icon("lock", 17)
-                        <span data-payment-submit data-card-label="@cardLabel" data-transfer-label="@transferLabel"
-                              data-vnpay-label="@T("Tiếp tục đến VNPAY Sandbox", "Continue to VNPAY Sandbox")">@submitLabel</span>
+                        <span data-payment-submit data-cash-label="@cashLabel" data-card-label="@cardLabel" data-transfer-label="@transferLabel">@submitLabel</span>
                     </button>
                 </div>
             </div>

@@ -1,0 +1,11 @@
+@model InvoiceFlight
+@{
+    var departure = FlightMapping.ToVietnamTime(Model.Departure);
+    var arrival = FlightMapping.ToVietnamTime(Model.Arrival);
+}
+<span class="invoice-leg">
+    <span class="invoice-leg__field"><span>@T("Chặng bay", "Route")</span><b class="invoice-leg__route">@Model.Origin @Html.Icon("arrow-right", 13) @Model.Destination</b></span>
+    <span class="invoice-leg__field"><span>@Model.Airline</span><b>@Model.Number</b></span>
+    <span class="invoice-leg__field"><span>@T("Cất cánh", "Departs")</span><b>@departure.ToString("HH:mm")</b><time datetime="@departure.ToString("O")">@departure.ToString("dd/MM/yyyy")</time></span>
+    <span class="invoice-leg__field"><span>@T("Hạ cánh", "Arrives")</span><b>@arrival.ToString("HH:mm")</b><time datetime="@arrival.ToString("O")">@arrival.ToString("dd/MM/yyyy")</time></span>
+</span>

@@ -39,7 +39,7 @@
                             <option value="@Model.ActorFilter" selected>@(Model.ActorFilter == "Tất cả người dùng" ? T(Model.ActorFilter, "All users") : Model.ActorFilter)</option>
                             <option>Trần Hoàng Tùng / Admin</option>
                             <option>Lê Quốc Long / Manager</option>
-                            <option value="Cổng VNPay / Hệ thống">@T("Cổng VNPay / Hệ thống", "VNPAY gateway / System")</option>
+                            <option value="Hệ thống">@T("Hệ thống", "System")</option>
                         </select>
                         @Html.Icon("chevron-down", 17)
                     </span>
@@ -123,11 +123,55 @@
 
             <div class="av-pagination">
                 <span>@Model.ResultText</span>
-                <span class="av-pagination__links">
-                    <a href="/admin/nhat-ky">@T("Trước", "Previous")</a>
-                    <span class="is-current">1</span>
-                    <a href="/admin/nhat-ky">@T("Sau", "Next")</a>
-                </span>
+                @if (Model.TotalPages > 1)
+                {
+                    string AuditPageHref(int p)
+                    {
+                        var qs = new Dictionary<string, string?>
+                        {
+                            ["tu-ngay"] = Context.Request.Query["tu-ngay"].ToString(),
+                            ["nguoi-thuc-hien"] = Context.Request.Query["nguoi-thuc-hien"].ToString(),
+                            ["loai-thao-tac"] = Context.Request.Query["loai-thao-tac"].ToString(),
+                            ["trang"] = p > 1 ? p.ToString() : null
+                        };
+                        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+                            "/admin/nhat-ky",
+                            qs.Where(x => !string.IsNullOrWhiteSpace(x.Value))!);
+                    }
+                    var windowStart = Math.Max(1, Model.Page - 2);
+                    var windowEnd = Math.Min(Model.TotalPages, Model.Page + 2);
+                    <nav class="av-pagination__links" aria-label="@T("Phân trang nhật ký", "Audit log pagination")">
+                        @if (Model.Page > 1)
+                        {
+                            <a href="@AuditPageHref(Model.Page - 1)">@T("Trước", "Previous")</a>
+                        }
+                        @if (windowStart > 1)
+                        {
+                            <a href="@AuditPageHref(1)">1</a>
+                            if (windowStart > 2) { <span>…</span> }
+                        }
+                        @for (var p = windowStart; p <= windowEnd; p++)
+                        {
+                            if (p == Model.Page)
+                            {
+                                <span class="is-current" aria-current="page">@p</span>
+                            }
+                            else
+                            {
+                                <a href="@AuditPageHref(p)">@p</a>
+                            }
+                        }
+                        @if (windowEnd < Model.TotalPages)
+                        {
+                            if (windowEnd < Model.TotalPages - 1) { <span>…</span> }
+                            <a href="@AuditPageHref(Model.TotalPages)">@Model.TotalPages</a>
+                        }
+                        @if (Model.Page < Model.TotalPages)
+                        {
+                            <a href="@AuditPageHref(Model.Page + 1)">@T("Sau", "Next")</a>
+                        }
+                    </nav>
+                }
             </div>
         </div>
     </section>

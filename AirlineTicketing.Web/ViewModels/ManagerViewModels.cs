@@ -1,10 +1,11 @@
 using AirlineTicketing.Web.Infrastructure;
+using AirlineTicketing.Domain;
 
 namespace AirlineTicketing.Web.ViewModels;
 
 // ----------------------------------------------------------- manager chrome
 
-public sealed record ManagerNavItem(string Key, string Label, string EnglishLabel, string Icon, string Href)
+public sealed record ManagerNavItem(string Key, string Label, string EnglishLabel, string Icon, string Href, QuyenQuanLy Permission = QuyenQuanLy.VanHanh)
 {
     public string DisplayLabel => UiLanguage.T(Label, EnglishLabel);
 }
@@ -19,11 +20,16 @@ public static class ManagerNav
     {
         new ManagerNavItem("overview", "Tổng quan vận hành", "Operations overview", "layout-dashboard", "/quan-ly"),
         new ManagerNavItem("schedules", "Lịch bay & tồn chỗ", "Flight schedules & availability", "calendar", "/quan-ly/lich-bay"),
+        new ManagerNavItem("aircraft", "Quản lý tàu bay", "Aircraft management", "plane", "/quan-ly/tau-bay"),
         new ManagerNavItem("disruptions", "Biến động chuyến bay", "Flight disruptions", "alert", "/quan-ly/bien-dong-chuyen-bay"),
         new ManagerNavItem("bookings", "Quản lý đặt vé", "Booking management", "ticket", "/quan-ly/dat-ve"),
+        new ManagerNavItem("invoices", "Quản lý hóa đơn", "Invoices", "scroll-text", "/quan-ly/hoa-don"),
         new ManagerNavItem("changes", "Xử lý đổi / hoàn", "Ticket changes & refunds", "refresh", "/quan-ly/doi-hoan"),
-        new ManagerNavItem("vnpay", "Đối soát thanh toán", "Payment reconciliation", "credit-card", "/quan-ly/thanh-toan-vnpay"),
-        new ManagerNavItem("reports", "Báo cáo kinh doanh", "Business reports", "chart", "/quan-ly/bao-cao")
+        new ManagerNavItem("payments", "Đối soát thanh toán", "Payment reconciliation", "credit-card", "/quan-ly/doi-soat-thanh-toan"),
+        new ManagerNavItem("reports", "Báo cáo kinh doanh", "Business reports", "chart", "/quan-ly/bao-cao"),
+        new ManagerNavItem("promotions", "Ưu đãi và khuyến mãi", "Promotions", "ticket-percent", "/quan-ly/khuyen-mai", QuyenQuanLy.KhuyenMai),
+        new ManagerNavItem("customers", "Tài khoản khách hàng", "Customer accounts", "users", "/quan-ly/khach-hang", QuyenQuanLy.TaiKhoanKhachHang),
+        new ManagerNavItem("staff", "Tài khoản Staff", "Staff accounts", "id-card", "/quan-ly/nhan-vien", QuyenQuanLy.TaiKhoanKhachHang)
     };
 
     public static string LabelFor(string? key) =>
@@ -178,6 +184,14 @@ public sealed class ManagerSchedulesViewModel
 
     public IReadOnlyList<ManagerSelectOption> RouteOptions { get; init; } = Array.Empty<ManagerSelectOption>();
     public IReadOnlyList<ManagerSelectOption> StatusOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<ManagerSelectOption> TimeOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public string? RouteQuery { get; init; }
+    public string? StatusQuery { get; init; }
+    public string? TimeQuery { get; init; }
+    public int Page { get; init; } = 1;
+    public int TotalPages { get; init; } = 1;
+    public int TotalCount { get; init; }
+    public int PageSize { get; init; } = 25;
     public IReadOnlyList<ManagerSelectOption> EditorRouteOptions { get; init; } = Array.Empty<ManagerSelectOption>();
     public IReadOnlyList<ManagerSelectOption> EditorAircraftOptions { get; init; } = Array.Empty<ManagerSelectOption>();
     public IReadOnlyList<ManagerSelectOption> EditorAirlineOptions { get; init; } = Array.Empty<ManagerSelectOption>();
@@ -445,14 +459,37 @@ public sealed class ManagerApproveRefundDialogViewModel
 
 // -------------------------------------------------- 18 · báo cáo
 
-public sealed record ManagerRevenueBar(string Label, string ValueText, decimal Value, bool IsCurrent);
+public sealed record ManagerRevenueBar(
+    string Label,
+    string ValueText,
+    decimal Value,
+    bool IsCurrent,
+    string? FullLabel = null,
+    decimal GrossAmount = 0m,
+    decimal RefundAmount = 0m,
+    decimal NetAmount = 0m,
+    int TicketsCount = 0,
+    string? DrillHref = null);
+
+public sealed record ManagerPeriodBreakdownRow(
+    string PeriodName,
+    string DateRange,
+    int Tickets,
+    decimal GrossAmount,
+    decimal RefundAmount,
+    decimal NetAmount,
+    int SharePercent,
+    bool IsCurrent,
+    string? DrillHref = null);
 
 public sealed record ManagerAirlineRevenue(
     string Name,
     string Amount,
     string ShareText,
     int Percent,
-    string Tone);
+    string Tone,
+    decimal SharePercent = 0m,
+    decimal AmountValue = 0m);
 
 public sealed record ManagerRouteRevenue(
     string Route,
@@ -460,16 +497,64 @@ public sealed record ManagerRouteRevenue(
     string Gross,
     string Refunded,
     string Net,
-    bool IsTotal = false);
+    bool IsTotal = false,
+    int SharePercent = 0);
 
 public sealed record ManagerFlightRevenue(
     string Flight, string Departure, string Route, string Tickets, string Gross, string Refunded, string Net);
 
+public sealed record DestinationRevenue(int Rank, string City, string Airport, string Routes, string Gross);
+public sealed record AnnualCash(int Year, decimal Income, decimal Refund)
+{
+    public decimal Net => Income - Refund;
+}
+public sealed record PromotionReportRow(
+    string Code,
+    string Name,
+    string DiscountRule,
+    string StatusText,
+    string StatusTone,
+    int Uses,
+    decimal TotalDiscount,
+    decimal TotalRevenue);
+
 public sealed class ManagerReportsViewModel
 {
+    public int CurrentYear { get; init; } = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).Year;
+    public IReadOnlyList<AnnualCash> AnnualCash { get; init; } = [];
+    public IReadOnlyList<AirlineTicketing.DTO.ProductPeriodSale> CurrentYearProductQuarters { get; init; } = [];
+    public IReadOnlyList<AirlineTicketing.DTO.ProductPeriodSale> CurrentYearProductMonths { get; init; } = [];
+    public IReadOnlyList<AirlineTicketing.DTO.SalesTotal> ByCustomer { get; init; } = [];
+    public IReadOnlyList<AirlineTicketing.DTO.SalesTotal> ByCashier { get; init; } = [];
+    public IReadOnlyList<AirlineTicketing.DTO.SalesTotal> ByProduct { get; init; } = [];
+    public IReadOnlyList<AirlineTicketing.DTO.PaymentSourceSale> ByPaymentSource { get; init; } = [];
+    public string PaymentSourceValue { get; init; } = string.Empty;
+    public string PaymentSourceLabel { get; init; } = UiLanguage.T("Tất cả nguồn tiền", "All payment sources");
+    public IReadOnlyList<ManagerSelectOption> PaymentSourceOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<PromotionReportRow> PromotionReports { get; init; } = [];
+    public int TotalPromotionUses { get; init; }
+    public decimal TotalPromotionDiscount { get; init; }
+    public decimal TotalPromotionRevenue { get; init; }
+    public decimal ByProductTotal { get; init; }
+    public decimal ByCashierTotal { get; init; }
+    public decimal ByCustomerTotal { get; init; }
+    public IReadOnlyList<DestinationRevenue> TopDestinations { get; init; } = Array.Empty<DestinationRevenue>();
+    public int DestinationLimit { get; init; } = 5;
     public string Subtitle { get; init; } =
         UiLanguage.T("Theo dõi hiệu quả bán vé, doanh thu và biến động đổi / hoàn.",
             "Track ticket sales, revenue, changes and refunds.");
+
+    public string FilterMode { get; init; } = "thang";
+    public int SelectedMonth { get; init; } = 1;
+    public int SelectedQuarter { get; init; } = 1;
+    public int SelectedYear { get; init; } = 2026;
+    public string StartDateValue { get; init; } = string.Empty;
+    public string EndDateValue { get; init; } = string.Empty;
+    public string PeriodBadgeText { get; init; } = string.Empty;
+    public string PeriodComparisonText { get; init; } = string.Empty;
+    public IReadOnlyList<ManagerSelectOption> MonthOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<ManagerSelectOption> QuarterOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<ManagerSelectOption> YearOptions { get; init; } = Array.Empty<ManagerSelectOption>();
 
     public string PeriodLabel { get; init; } = UiLanguage.T("Khoảng thời gian", "Date range");
     public string PeriodValue { get; init; } = "01/10/2026 – 31/10/2026";
@@ -482,18 +567,34 @@ public sealed class ManagerReportsViewModel
     public IReadOnlyList<ManagerSelectOption> RouteOptions { get; init; } = Array.Empty<ManagerSelectOption>();
     public string FlightValue { get; init; } = string.Empty;
     public string ViewText { get; init; } = UiLanguage.T("Xem báo cáo", "View reports");
-    public string ExportText { get; init; } = UiLanguage.T("Xuất báo cáo", "Export report");
 
     public IReadOnlyList<ManagerKpi> Kpis { get; init; } = Array.Empty<ManagerKpi>();
+    public decimal TotalGrossAmount { get; init; }
+    public decimal TotalRefundAmount { get; init; }
+    public decimal TotalNetAmount { get; init; }
+    public decimal NetMarginPercent { get; init; }
 
     public string TrendTitle { get; init; } = UiLanguage.T("Xu hướng doanh thu", "Revenue trend");
     public string TrendSubtitle { get; init; } = "Tháng 05–10/2026 · Đơn vị: tỷ VND";
     public string ChartUnit { get; init; } = UiLanguage.T("Đơn vị: tỷ VND", "Unit: billion VND");
     public string ChartLegend { get; init; } = UiLanguage.T("● Doanh thu gộp", "● Gross revenue");
+    public decimal ScaleFactor { get; init; } = 1_000_000_000m;
     public IReadOnlyList<ManagerRevenueBar> Bars { get; init; } = Array.Empty<ManagerRevenueBar>();
-    public decimal BarsMax => Bars.Count == 0 ? 1m : Bars.Max(bar => bar.Value);
+    public decimal BarsMax
+    {
+        get
+        {
+            if (Bars.Count == 0) return 1m;
+            var max = Bars.Max(bar => Math.Max(bar.Value, 0m));
+            return max <= 0m ? 1m : max;
+        }
+    }
     public int HeightPercent(ManagerRevenueBar bar) =>
-        BarsMax <= 0 ? 0 : (int)Math.Round(bar.Value / BarsMax * 100m);
+        BarsMax <= 0 ? 0 : (int)Math.Round(Math.Max(bar.Value, 0m) / BarsMax * 100m);
+
+    public string BreakdownTitle { get; init; } = string.Empty;
+    public string BreakdownSubtitle { get; init; } = string.Empty;
+    public IReadOnlyList<ManagerPeriodBreakdownRow> PeriodBreakdowns { get; init; } = Array.Empty<ManagerPeriodBreakdownRow>();
 
     public string AirlineTitle { get; init; } = UiLanguage.T("Doanh thu theo hãng", "Revenue by airline");
     public string AirlineSubtitle { get; init; } = "Tháng 10/2026 · Tổng 18,6 tỷ ₫";
@@ -507,4 +608,36 @@ public sealed class ManagerReportsViewModel
     public string Note { get; init; } =
         "Cơ sở: 10.000 đặt chỗ tạo trong tháng, 240 đơn hủy; 9.600 vé đã xuất, 173 vé đã hoàn. " +
         "160 đặt chỗ còn lại chưa xuất vé tại cuối kỳ. Tiền hoàn chỉ tính giao dịch đã xác nhận thành công.";
+}
+
+// --------------------------------------------------- quản lý tàu bay & ghế
+
+public sealed record ManagerAircraftRow(
+    int Id,
+    string Code,
+    string Name,
+    string Manufacturer,
+    int TotalSeats,
+    int BusinessSeats,
+    int EconomySeats,
+    string BusinessSummary,
+    int? EntryYear,
+    bool IsActive,
+    bool IsSelected);
+
+public sealed class ManagerAircraftViewModel
+{
+    public string Query { get; init; } = string.Empty;
+    public IReadOnlyList<ManagerAircraftRow> Rows { get; init; } = Array.Empty<ManagerAircraftRow>();
+    public int SelectedId { get; init; }
+    public bool IsNew => SelectedId <= 0;
+    public string Code { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string Manufacturer { get; init; } = string.Empty;
+    public int TotalSeats { get; init; } = 180;
+    public int? EntryYear { get; init; }
+    public bool IsActive { get; init; } = true;
+    public AircraftSeatEditorViewModel SeatEditor { get; init; } = new();
+    public string? Message { get; init; }
+    public string MessageTone { get; init; } = "info";
 }

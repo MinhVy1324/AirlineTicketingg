@@ -11,6 +11,7 @@ public class TaiKhoan
     public string? GmailLienHe { get; set; }
     public string? SoDienThoai { get; set; }
     public VaiTro VaiTro { get; set; } = VaiTro.KhachHang;
+    public QuyenQuanLy QuyenQuanLy { get; set; } = QuyenQuanLy.VanHanh;
     public TrangThaiTaiKhoan TrangThai { get; set; } = TrangThaiTaiKhoan.HoatDong;
     public string? MaNhanSu { get; set; }
     public DateTimeOffset NgayTao { get; set; }
@@ -24,5 +25,5 @@ public class TaiKhoan
     public ICollection<YeuCauDoiHoan> YeuCausXuLy { get; set; } = new List<YeuCauDoiHoan>();
 
     public bool UsesUsernameRegistration() => Email.EndsWith(InternalEmailSuffix, StringComparison.OrdinalIgnoreCase);
-    public bool NeedsProfile() => UsesUsernameRegistration() && KhachHangId is null;
+    public bool NeedsProfile() => VaiTro == VaiTro.KhachHang && UsesUsernameRegistration() && KhachHangId is null;
 }

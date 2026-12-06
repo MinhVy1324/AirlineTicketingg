@@ -75,7 +75,7 @@ public static class VeDienTuPdf
             : Money.Duration(chuyenBay.GioHaCanh - chuyenBay.GioKhoiHanh);
 
         var ticketPayments = booking.ThanhToans
-            .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong && !VnpayBookingService.IsRefundOnly(x)).ToArray();
+            .Where(x => x.TrangThai == TrangThaiThanhToan.ThanhCong && !PaymentReconciliationService.IsRefundOnly(x)).ToArray();
         var thanhToan = ticketPayments
             .OrderByDescending(x => x.NgayHoanTat ?? x.NgayTao)
             .FirstOrDefault();

@@ -20,7 +20,7 @@
     <div class="av-alert av-alert--info" id="journey"><div class="av-alert__body">
         <span>@T("Ghế cả nhóm và tất cả chặng được giữ cùng lúc sau khi xác nhận. Chưa chọn đủ ghế sẽ chưa tạo đặt chỗ.", "Seats for the whole group are held on all flights once you confirm. Select all required seats to create the booking.")</span>
         <span>@T("Giá demo: trẻ em 2–11 tuổi bằng 75% giá vé cơ bản; em bé từ 7 ngày đến dưới 2 tuổi bằng 10%, không có ghế riêng. Nhóm tuổi được kiểm tra ở từng ngày bay.", "Demo fares: children aged 2–11 pay 75% of the base fare. Infants aged 7 days to under 2 years pay 10% and sit on an adult's lap. Age is checked on each flight date.")</span>
-        <span>@T("Thương gia là mức giá demo dùng chung sơ đồ ghế. Mỗi em bé cần một người lớn riêng từ 18 tuổi đi cùng.", "Business is a demo fare that uses the same seat map. Each infant must travel with a different adult aged 18 or over.")</span>
+        <span>@T("Hạng Thương gia (Business) có giá 200% hạng Phổ thông với khu vực ghế riêng trên sơ đồ. Mỗi em bé cần một người lớn riêng từ 18 tuổi đi cùng.", "Business Class is priced at 200% of Economy with dedicated seats on the seat map. Each infant must travel with a different adult aged 18 or over.")</span>
     </div></div>
     <form method="post" action="/dat-ve/hanh-khach" class="booking-layout">
         @Html.AntiForgeryToken()
@@ -36,10 +36,10 @@
                     </section>
                 }
             </div>
-            <section class="av-card passenger-block">
+            <section class="av-card passenger-block" id="thong-tin-hanh-khach" style="scroll-margin-top:80px">
                 <h2 class="passenger-block__title">@T("Người liên hệ / nhận vé", "Booking contact")</h2>
                 <div class="journey-fields journey-fields--three">
-                    <label class="av-field" id="contactName"><span class="av-label">@T("Họ tên người liên hệ", "Contact name")</span><span class="av-control"><input name="ContactName" value="@Model.Form.ContactName" required maxlength="150" autocomplete="name" /></span></label>
+                    <label class="av-field" id="contactName"><span class="av-label">@T("Họ tên người liên hệ", "Contact name")</span><span class="av-control"><input name="ContactName" data-booking-name autocapitalize="characters" value="@Model.Form.ContactName" required maxlength="150" autocomplete="name" /></span></label>
                     <label class="av-field" id="email"><span class="av-label">@T("Email nhận vé", "Ticket email")</span><span class="av-control"><input name="Email" value="@Model.Form.Email" type="email" required maxlength="254" autocomplete="email" /></span></label>
                     <label class="av-field" id="phone"><span class="av-label">@T("Số điện thoại", "Phone number")</span><span class="av-control"><input name="Phone" value="@Model.Form.Phone" type="tel" required maxlength="20" autocomplete="tel" /></span></label>
                 </div>
@@ -49,10 +49,33 @@
                 var row = Model.Form.People[i];
                 var prefix = $"People[{i}]";
                 <section class="av-card passenger-block journey-person">
-                    <h2 class="passenger-block__title">@T($"Hành khách {i + 1}", $"Passenger {i + 1}") · @BookingUiText.Text(JourneyRules.TypeName(types[i]))</h2>
+                    <div class="passenger-block__head">
+                        <h2 class="passenger-block__title">@T($"Hành khách {i + 1}", $"Passenger {i + 1}") · @BookingUiText.Text(JourneyRules.TypeName(types[i]))</h2>
+                        @if (i == 0 && Model.AccountAutofill is { } autofill)
+                        {
+                            var fillLabel = types.Count > 1
+                                ? T("Điền nhanh thông tin chủ tài khoản", "Quick fill account holder info")
+                                : T("Điền nhanh từ tài khoản", "Quick fill from account");
+                            <button type="button"
+                                    class="av-btn av-btn--outline av-btn--sm"
+                                    data-account-autofill="journey"
+                                    data-contact-name="@autofill.ContactName"
+                                    data-last-name="@autofill.LastName"
+                                    data-first-name="@autofill.FirstName"
+                                    data-dob="@autofill.DateOfBirth"
+                                    data-gender="@autofill.Gender"
+                                    data-nationality="@autofill.Nationality"
+                                    data-id-number="@autofill.IdentityNumber"
+                                    data-email="@autofill.Email"
+                                    data-phone="@autofill.Phone">
+                                @Html.Icon("user", 15)
+                                <span>@fillLabel</span>
+                            </button>
+                        }
+                    </div>
                     <div class="journey-fields journey-fields--three">
-                        <label class="av-field" id="person-@i-lastName"><span class="av-label">@T("Họ và tên đệm", "Surname and middle name")</span><span class="av-control"><input name="@(prefix).Person.LastName" value="@row.Person.LastName" required maxlength="100" /></span></label>
-                        <label class="av-field" id="person-@i-firstName"><span class="av-label">@T("Tên", "Given name")</span><span class="av-control"><input name="@(prefix).Person.FirstName" value="@row.Person.FirstName" required maxlength="100" /></span></label>
+                        <label class="av-field" id="person-@i-lastName"><span class="av-label">@T("Họ và tên đệm", "Surname and middle name")</span><span class="av-control"><input name="@(prefix).Person.LastName" data-booking-name autocapitalize="characters" value="@row.Person.LastName" required maxlength="100" /></span></label>
+                        <label class="av-field" id="person-@i-firstName"><span class="av-label">@T("Tên", "Given name")</span><span class="av-control"><input name="@(prefix).Person.FirstName" data-booking-name autocapitalize="characters" value="@row.Person.FirstName" required maxlength="100" /></span></label>
                         <label class="av-field" id="person-@i-dateOfBirth"><span class="av-label">@T("Ngày sinh (ngày/tháng/năm)", "Date of birth (day/month/year)")</span><span class="av-control"><input name="@(prefix).Person.DateOfBirth" value="@row.Person.DateOfBirth" required placeholder="dd/MM/yyyy" maxlength="10" /></span></label>
                         <label class="av-field" id="person-@i-gender"><span class="av-label">@T("Giới tính", "Gender")</span><span class="av-control"><select name="@(prefix).Person.Gender"><option value="">@T("Chọn giới tính", "Select a gender")</option>@foreach (var gender in new[] { "Nam", "Nữ", "Khác" }) { <option value="@gender" selected="@(row.Person.Gender == gender)">@BookingUiText.Text(gender)</option> }</select></span></label>
                         <label class="av-field" id="person-@i-nationality"><span class="av-label">@T("Quốc tịch", "Nationality")</span><span class="av-control"><input name="@(prefix).Person.Nationality" value="@row.Person.Nationality" required maxlength="100" /></span></label>
@@ -136,7 +159,22 @@
                     </div>
                 </section>
             }
-            <button class="av-btn av-btn--primary" type="submit">@T("Xác nhận cả nhóm & giữ ghế", "Confirm group and hold seats")</button>
+            <div class="step-nav" style="flex-wrap:wrap;gap:10px">
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                    <a class="av-btn av-btn--ghost" href="/chuyen-bay">
+                        @Html.Icon("arrow-left", 17)
+                        <span>@T("Quay lại chọn chuyến", "Back to flight selection")</span>
+                    </a>
+                    <a class="av-btn av-btn--outline" href="#thong-tin-hanh-khach">
+                        @Html.Icon("sliders", 16)
+                        <span>@T("Quay lại điều chỉnh thông tin", "Back to edit passenger details")</span>
+                    </a>
+                </div>
+                <button class="av-btn av-btn--primary av-btn--lg" type="submit">
+                    <span>@T("Xác nhận cả nhóm & giữ ghế", "Confirm group and hold seats")</span>
+                    @Html.Icon("arrow-right", 17)
+                </button>
+            </div>
         </div>
         <aside class="booking-aside"><partial name="_PriceSummary" model="Model.Price" /><p class="av-caption">@T("Tạm tính trước lựa chọn mới. Phụ thu ghế và hành lý sẽ được chốt tại trang kiểm tra trước thanh toán.", "This estimate excludes your new selections. Seat and baggage fees are confirmed on the checkout page.")</p></aside>
     </form>

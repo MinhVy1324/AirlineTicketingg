@@ -71,56 +71,84 @@
 
         <div class="booking-layout">
             <div class="booking-main">
+                <section class="lookup-hero">
+                    <div class="lookup-hero__top">
+                        <div class="lookup-hero__pnr">
+                            <span class="lookup-hero__label">@T("Mã đặt chỗ", "Booking reference")</span>
+                            <strong class="lookup-hero__code">@result.Pnr</strong>
+                        </div>
+                        <div class="lookup-hero__badges">
+                            <span class="av-badge av-badge--@(result.NeedsScheduleSupport ? "warning" : "success")">@T("Đặt chỗ", "Booking") · @(result.BookingStatus == "DaXacNhan" ? T("Đã xác nhận", "Confirmed") : UiLanguage.Label(result.BookingStatus))</span>
+                            <span class="av-badge av-badge--success">@T("Thanh toán", "Payment") · @(result.PaymentStatus == "ThanhCong" ? T("Thành công", "Completed") : UiLanguage.Label(result.PaymentStatus))</span>
+                            <span class="av-badge av-badge--@(result.NeedsScheduleSupport ? "warning" : "success")">@T("Vé", "Ticket") · @(result.TicketStatus == "DaPhatHanh" ? T("Đã phát hành", "Issued") : UiLanguage.Label(result.TicketStatus))</span>
+                        </div>
+                    </div>
+                    <div class="lookup-hero__route">
+                        <div class="lookup-hero__point">
+                            <span class="lookup-hero__iata">@result.Flight.From.Code</span>
+                            <span class="lookup-hero__city">@result.Flight.From.City</span>
+                        </div>
+                        <div class="lookup-hero__path" aria-hidden="true">
+                            <span class="lookup-hero__line">@Html.Icon("plane", 18)</span>
+                            <span class="lookup-hero__flight">@result.Flight.FlightNumber · @FlightMapping.ToVietnamTime(result.Flight.Departure).ToString("dd/MM/yyyy HH:mm")</span>
+                        </div>
+                        <div class="lookup-hero__point lookup-hero__point--end">
+                            <span class="lookup-hero__iata">@result.Flight.To.Code</span>
+                            <span class="lookup-hero__city">@result.Flight.To.City</span>
+                        </div>
+                    </div>
+                    <div class="lookup-hero__stats">
+                        <div class="lookup-hero__stat">
+                            <span>@T("Hành khách", "Passengers")</span>
+                            <strong>@result.PassengerCount</strong>
+                        </div>
+                        <div class="lookup-hero__stat">
+                            <span>@T("Thẻ vé", "Boarding passes")</span>
+                            <strong>@result.Passes.Count</strong>
+                        </div>
+                        <div class="lookup-hero__stat">
+                            <span>@T("Ngày đặt", "Booked on")</span>
+                            <strong>@result.BookedAtText</strong>
+                        </div>
+                        <div class="lookup-hero__stat lookup-hero__stat--total">
+                            <span>@T("Tổng đã thanh toán", "Total paid")</span>
+                            <strong>@Money.Vnd(result.Total)</strong>
+                        </div>
+                    </div>
+                </section>
+
                 <section class="av-card">
                     <div class="av-card__body av-stack av-gap-16">
-                        <h2 class="av-card__title">@T("Chi tiết đặt chỗ", "Booking details") · @result.Pnr</h2>
-
-                        <div class="av-row av-gap-8 av-wrap">
-                            <span class="av-badge av-badge--@(result.NeedsScheduleSupport ? "warning" : "success")">@T("Đặt chỗ:", "Booking") @UiLanguage.Label(result.BookingStatus)</span>
-                            <span class="av-badge av-badge--success">@T("Thanh toán:", "Payment") @UiLanguage.Label(result.PaymentStatus)</span>
-                            <span class="av-badge av-badge--@(result.NeedsScheduleSupport ? "warning" : "success")">@T("Vé:", "Ticket") @UiLanguage.Label(result.TicketStatus)</span>
+                        <div class="av-row av-row--between av-gap-12 av-wrap">
+                            <div class="av-stack av-gap-4">
+                                <h2 class="av-card__title">@T("Vé điện tử", "E-tickets")</h2>
+                                <span class="av-caption">@T("Mỗi thẻ tương ứng một hành khách trên một chặng bay. Thông tin cá nhân đã được ẩn một phần.", "One pass per passenger per flight. Personal details are partially masked.")</span>
+                            </div>
+                            <button type="button" class="av-btn av-btn--outline av-btn--sm" onclick="window.print()">@Html.Icon("download", 15) <span>@T("In / lưu vé", "Print / save")</span></button>
                         </div>
+                        <partial name="_BoardingPasses" model="result.Passes" />
+                    </div>
+                </section>
 
-                        <partial name="_JourneyBlock" model="result.Flight" />
-                        <div class="av-rows">
-                            <h3>@T("Tất cả hành khách / chặng bay", "All passengers and flights")</h3>
-                            @foreach (var row in result.JourneyRows) { <p>@row</p> }
-                        </div>
-
-                        <hr class="av-divider" />
-
-                        <div class="av-rows">
-                            <div class="av-rowline">
-                                <span class="av-rowline__label">@T("Hành khách", "Passenger")</span>
-                                <span class="av-rowline__value">@result.PassengerMasked</span>
+                <section class="av-card">
+                    <div class="av-card__body av-stack av-gap-16">
+                        <h2 class="av-card__title">@T("Thông tin liên hệ", "Contact details")</h2>
+                        <div class="lookup-info-grid">
+                            <div class="lookup-info">
+                                <span class="lookup-info__icon">@Html.Icon("user", 17)</span>
+                                <div><span class="lookup-info__label">@T("Hành khách chính", "Lead passenger")</span><strong>@result.PassengerMasked</strong></div>
                             </div>
-                            <div class="av-rowline">
-                                <span class="av-rowline__label">@T("Giấy tờ", "Travel document")</span>
-                                <span class="av-rowline__value">@result.IdentityMasked</span>
+                            <div class="lookup-info">
+                                <span class="lookup-info__icon">@Html.Icon("id-card", 17)</span>
+                                <div><span class="lookup-info__label">@T("Giấy tờ", "Travel document")</span><strong>@result.IdentityMasked</strong></div>
                             </div>
-                            <div class="av-rowline">
-                                <span class="av-rowline__label">@T("Số điện thoại", "Phone number")</span>
-                                <span class="av-rowline__value">@result.PhoneMasked</span>
+                            <div class="lookup-info">
+                                <span class="lookup-info__icon">@Html.Icon("phone", 17)</span>
+                                <div><span class="lookup-info__label">@T("Số điện thoại", "Phone number")</span><strong>@result.PhoneMasked</strong></div>
                             </div>
-                            <div class="av-rowline">
-                                <span class="av-rowline__label">@T("Email liên hệ", "Contact email")</span>
-                                <span class="av-rowline__value">@result.EmailMasked</span>
-                            </div>
-                            <div class="av-rowline">
-                                <span class="av-rowline__label">@T("Ghế / hành lý", "Seat and baggage")</span>
-                                <span class="av-rowline__value">@result.SeatCode · @result.BaggageText</span>
-                            </div>
-                            <div class="av-rowline">
-                                <span class="av-rowline__label">@T("Số vé", "Ticket number")</span>
-                                <span class="av-rowline__value av-num">@result.TicketNumber</span>
-                            </div>
-                            <div class="av-rowline av-rowline--total">
-                                <span class="av-rowline__label">@T("Tổng đã thanh toán", "Total paid")</span>
-                                <span class="av-rowline__value">@Money.Vnd(result.Total)</span>
-                            </div>
-                            <div class="av-rowline">
-                                <span class="av-rowline__label">@T("Ngày đặt", "Booked on")</span>
-                                <span class="av-rowline__value">@result.BookedAtText</span>
+                            <div class="lookup-info">
+                                <span class="lookup-info__icon">@Html.Icon("mail", 17)</span>
+                                <div><span class="lookup-info__label">@T("Email liên hệ", "Contact email")</span><strong>@result.EmailMasked</strong></div>
                             </div>
                         </div>
                     </div>

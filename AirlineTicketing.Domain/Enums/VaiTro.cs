@@ -4,5 +4,6 @@ public enum VaiTro
 {
     Admin,
     Manager,
-    KhachHang
+    KhachHang,
+    Staff
 }
