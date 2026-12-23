@@ -465,12 +465,57 @@ public sealed record ManagerRouteRevenue(
 public sealed record ManagerFlightRevenue(
     string Flight, string Departure, string Route, string Tickets, string Gross, string Refunded, string Net);
 
+<<<<<<< Updated upstream
+=======
+public sealed record DestinationRevenue(int Rank, string City, string Airport, string Routes, string Gross);
+public sealed record AnnualCash(int Year, decimal Income, decimal Refund, decimal Discount = 0m, int Tickets = 0)
+{
+    public decimal Net => Income - Refund;
+    public decimal TotalOutflow => Refund + Discount;
+}
+public sealed record PromotionReportRow(
+    string Code,
+    string Name,
+    string DiscountRule,
+    string StatusText,
+    string StatusTone,
+    int Uses,
+    decimal TotalDiscount,
+    decimal TotalRevenue);
+
+>>>>>>> Stashed changes
 public sealed class ManagerReportsViewModel
 {
     public string Subtitle { get; init; } =
         UiLanguage.T("Theo dõi hiệu quả bán vé, doanh thu và biến động đổi / hoàn.",
             "Track ticket sales, revenue, changes and refunds.");
 
+<<<<<<< Updated upstream
+=======
+    public string FilterMode { get; init; } = "thang";
+    public string SelectedDateValue { get; init; } = string.Empty;
+    public int SelectedMonth { get; init; } = 1;
+    public int SelectedQuarter { get; init; } = 1;
+    public int SelectedYear { get; init; } = 2026;
+    public AirlineTicketing.DTO.PeriodicMatrixReportDTO? QuarterlyMatrix { get; init; }
+    public string MatrixDimension { get; init; } = "hang";
+    public string MatrixGranularity { get; init; } = "quy";
+    public int MatrixYear { get; init; } = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).Year;
+    public int MatrixLimit { get; init; } = 10;
+    public string MatrixMetric { get; init; } = "gop";
+    public IReadOnlyList<ManagerSelectOption> MatrixDimensionOptions { get; init; } = [];
+    public IReadOnlyList<ManagerSelectOption> MatrixGranularityOptions { get; init; } = [];
+    public IReadOnlyList<ManagerSelectOption> MatrixLimitOptions { get; init; } = [];
+    public IReadOnlyList<ManagerSelectOption> MatrixYearOptions { get; init; } = [];
+    public string StartDateValue { get; init; } = string.Empty;
+    public string EndDateValue { get; init; } = string.Empty;
+    public string PeriodBadgeText { get; init; } = string.Empty;
+    public string PeriodComparisonText { get; init; } = string.Empty;
+    public IReadOnlyList<ManagerSelectOption> MonthOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<ManagerSelectOption> QuarterOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+    public IReadOnlyList<ManagerSelectOption> YearOptions { get; init; } = Array.Empty<ManagerSelectOption>();
+
+>>>>>>> Stashed changes
     public string PeriodLabel { get; init; } = UiLanguage.T("Khoảng thời gian", "Date range");
     public string PeriodValue { get; init; } = "01/10/2026 – 31/10/2026";
     public string? PeriodError { get; init; }

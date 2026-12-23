@@ -10,6 +10,8 @@
 .env.*
 !.env.example
 **/.figma-token
+**/App_Data/outbox/
+/outbox/
 
 # Hộp thư demo và tệp sinh ra khi chạy nội bộ
 **/App_Data/
@@ -19,4 +21,9 @@
 .vscode/
 Thumbs.db
 Desktop.ini
+<<<<<<< Updated upstream
 .DS_Store
+=======
+
+.fake
+>>>>>>> Stashed changes

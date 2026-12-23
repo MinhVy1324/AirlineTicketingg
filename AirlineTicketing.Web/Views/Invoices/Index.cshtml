@@ -1,0 +1,301 @@
+@model InvoicePage
+@{
+    Layout = "_ManagerLayout";
+    ViewData["Title"] = T("Quản lý hóa đơn", "Invoices");
+    ViewData["ManagerNav"] = "invoices";
+
+    string BuildUrl(string? status = null, string? range = null, int? page = null, string? ma = null, bool clearAll = false)
+    {
+        if (clearAll) return "/quan-ly/hoa-don";
+        var args = new Dictionary<string, string?>
+        {
+            ["q"] = string.IsNullOrEmpty(Model.Query) ? null : Model.Query,
+            ["tuNgay"] = (range is not null && range.Length > 0) ? null : (string.IsNullOrEmpty(Model.FromDate) ? null : Model.FromDate),
+            ["denNgay"] = (range is not null && range.Length > 0) ? null : (string.IsNullOrEmpty(Model.ToDate) ? null : Model.ToDate),
+            ["chuyenBay"] = string.IsNullOrEmpty(Model.FlightFilter) ? null : Model.FlightFilter,
+            ["tuyenBay"] = string.IsNullOrEmpty(Model.RouteFilter) ? null : Model.RouteFilter,
+            ["phuongThuc"] = string.IsNullOrEmpty(Model.MethodFilter) ? null : Model.MethodFilter,
+            ["loaiVe"] = string.IsNullOrEmpty(Model.CabinFilter) ? null : Model.CabinFilter,
+            ["trangThai"] = status is null ? (string.IsNullOrEmpty(Model.StatusFilter) ? null : Model.StatusFilter) : (status.Length == 0 ? null : status),
+            ["khoangNgay"] = range is null ? (string.IsNullOrEmpty(Model.RangeFilter) ? null : Model.RangeFilter) : (range.Length == 0 ? null : range),
+            ["trang"] = (page ?? 1) > 1 ? (page ?? 1).ToString() : null,
+            ["ma"] = string.IsNullOrWhiteSpace(ma) ? null : ma
+        };
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+            "/quan-ly/hoa-don",
+            args.Where(x => !string.IsNullOrWhiteSpace(x.Value))!);
+    }
+
+    string ExportUrl()
+    {
+        var args = new Dictionary<string, string?>
+        {
+            ["q"] = string.IsNullOrEmpty(Model.Query) ? null : Model.Query,
+            ["tuNgay"] = string.IsNullOrEmpty(Model.FromDate) ? null : Model.FromDate,
+            ["denNgay"] = string.IsNullOrEmpty(Model.ToDate) ? null : Model.ToDate,
+            ["chuyenBay"] = string.IsNullOrEmpty(Model.FlightFilter) ? null : Model.FlightFilter,
+            ["tuyenBay"] = string.IsNullOrEmpty(Model.RouteFilter) ? null : Model.RouteFilter,
+            ["phuongThuc"] = string.IsNullOrEmpty(Model.MethodFilter) ? null : Model.MethodFilter,
+            ["loaiVe"] = string.IsNullOrEmpty(Model.CabinFilter) ? null : Model.CabinFilter,
+            ["trangThai"] = string.IsNullOrEmpty(Model.StatusFilter) ? null : Model.StatusFilter,
+            ["khoangNgay"] = string.IsNullOrEmpty(Model.RangeFilter) ? null : Model.RangeFilter
+        };
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+            "/quan-ly/hoa-don/xuat-excel",
+            args.Where(x => !string.IsNullOrWhiteSpace(x.Value))!);
+    }
+}
+@section Head {
+    <link rel="stylesheet" href="~/css/invoices.css" asp-append-version="true" />
+}
+<div class="admin-page invoices">
+    <header class="invoice-page-head">
+        <div class="invoice-page-head__left">
+            <h1 class="admin-page-title">@T("Hóa đơn", "Invoices") <span class="invoice-title-count">(@Model.Count.ToString("N0"))</span></h1>
+            <p class="av-page-subtitle">@T("Mô hình Main–Subform · Sổ thu, giảm giá, phí dịch vụ và hoàn tiền theo đặt chỗ (UTC+7)", "Main–Subform · Collections, discounts, service fees and refunds per booking (UTC+7)")</p>
+        </div>
+
+        <form method="get" asp-action="Index" class="invoice-topbar-search">
+            @if (Model.StatusFilter.Length > 0) { <input type="hidden" name="trangThai" value="@Model.StatusFilter" /> }
+            @if (Model.RangeFilter.Length > 0) { <input type="hidden" name="khoangNgay" value="@Model.RangeFilter" /> }
+            <div class="invoice-search__bar">
+                <input id="invoice-search" type="search" name="q" value="@Model.Query" maxlength="100"
+                       placeholder="@T("Tìm mã HĐ, PNR, mã vé, tên, email...", "Search invoice, PNR, ticket, name, email...")" />
+                <details class="invoice-filter-pop @(Model.ActiveFilterCount > 0 ? "has-active" : null)">
+                    <summary class="av-btn av-btn--outline" title="@T("Bộ lọc nâng cao", "Advanced filters")" aria-label="@T("Bộ lọc nâng cao", "Advanced filters")">
+                        @Html.Icon("sliders", 16)
+                        @if (Model.ActiveFilterCount > 0)
+                        {
+                            <span class="invoice-filter-pop__count">@Model.ActiveFilterCount</span>
+                        }
+                    </summary>
+                    <div class="invoice-filter-pop__panel">
+                        <div class="invoice-filter-pop__head">
+                            <strong>@T("Lọc nâng cao hóa đơn", "Advanced invoice filters")</strong>
+                            <span class="av-caption">@T("Lọc theo ngày, chuyến, tuyến, thanh toán và loại vé", "Filter by date, flight, route, payment and ticket class")</span>
+                        </div>
+                        <div class="invoice-filter-pop__grid">
+                            <label class="av-field">
+                                <span class="av-label">@T("Từ ngày", "From date")</span>
+                                <span class="av-control" data-date-picker>
+                                    <input type="date" name="tuNgay" value="@Model.FromDate" />
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Đến ngày", "To date")</span>
+                                <span class="av-control" data-date-picker>
+                                    <input type="date" name="denNgay" value="@Model.ToDate" />
+                                </span>
+                            </label>
+                        </div>
+                        <div class="invoice-filter-pop__grid">
+                            <label class="av-field">
+                                <span class="av-label">@T("Loại vé", "Ticket class")</span>
+                                <span class="av-control av-control--choice">
+                                    <select name="loaiVe">
+                                        <option value="">@T("Tất cả loại vé", "All classes")</option>
+                                        <option value="PhoThong" selected="@(Model.CabinFilter == "PhoThong")">@T("Vé Phổ thông", "Economy")</option>
+                                        <option value="ThuongGia" selected="@(Model.CabinFilter == "ThuongGia")">@T("Vé Thương gia", "Business")</option>
+                                    </select>
+                                    @Html.Icon("chevron-down", 16)
+                                </span>
+                            </label>
+                            <label class="av-field">
+                                <span class="av-label">@T("Thanh toán", "Payment")</span>
+                                <span class="av-control av-control--choice">
+                                    <select name="phuongThuc">
+                                        <option value="">@T("Tất cả", "All")</option>
+                                        @foreach (var opt in Model.MethodOptions)
+                                        {
+                                            <option value="@opt.Value" selected="@(string.Equals(opt.Value, Model.MethodFilter, StringComparison.OrdinalIgnoreCase))">@opt.Label</option>
+                                        }
+                                    </select>
+                                    @Html.Icon("chevron-down", 16)
+                                </span>
+                            </label>
+                        </div>
+                        <label class="av-field">
+                            <span class="av-label">@T("Tuyến bay", "Route")</span>
+                            <span class="av-control av-control--choice">
+                                <select name="tuyenBay">
+                                    <option value="">@T("Tất cả tuyến", "All routes")</option>
+                                    @foreach (var opt in Model.RouteOptions)
+                                    {
+                                        <option value="@opt.Value" selected="@(string.Equals(opt.Value, Model.RouteFilter, StringComparison.OrdinalIgnoreCase))">@opt.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 16)
+                            </span>
+                        </label>
+                        <label class="av-field">
+                            <span class="av-label">@T("Chuyến bay", "Flight")</span>
+                            <span class="av-control av-control--choice">
+                                <select name="chuyenBay">
+                                    <option value="">@T("Tất cả chuyến bay", "All flights")</option>
+                                    @foreach (var opt in Model.FlightOptions)
+                                    {
+                                        <option value="@opt.Value" selected="@(string.Equals(opt.Value, Model.FlightFilter, StringComparison.OrdinalIgnoreCase))">@opt.Label</option>
+                                    }
+                                </select>
+                                @Html.Icon("chevron-down", 16)
+                            </span>
+                        </label>
+                        <div class="invoice-filter-pop__foot">
+                            <a href="/quan-ly/hoa-don" class="av-btn av-btn--ghost av-btn--sm">@T("Đặt lại", "Reset")</a>
+                            <button type="submit" class="av-btn av-btn--primary av-btn--sm">@T("Áp dụng bộ lọc", "Apply filters")</button>
+                        </div>
+                    </div>
+                </details>
+                <button type="submit" class="av-btn av-btn--primary" aria-label="@T("Tìm hóa đơn", "Search invoices")">@Html.Icon("search", 17)</button>
+            </div>
+        </form>
+    </header>
+
+    <div class="invoice-filter-strip">
+        <nav class="invoice-chip-row" aria-label="@T("Lọc theo trạng thái hóa đơn", "Filter by invoice status")">
+            <a class="invoice-chip @(Model.StatusFilter == "" ? "is-active" : null)" href="@BuildUrl(status: "")">@T("Tất cả", "All") <span>(@Model.TotalAllCount)</span></a>
+            <a class="invoice-chip @(Model.StatusFilter == "paid" ? "is-active" : null)" href="@BuildUrl(status: "paid")">@T("Đã thanh toán", "Paid") <span>(@Model.PaidCount)</span></a>
+            <a class="invoice-chip @(Model.StatusFilter == "refunded" ? "is-active" : null)" href="@BuildUrl(status: "refunded")">@T("Có hoàn tiền", "Refunded") <span>(@Model.RefundedCount)</span></a>
+            <a class="invoice-chip @(Model.StatusFilter == "promo" ? "is-active" : null)" href="@BuildUrl(status: "promo")">@T("Có khuyến mãi", "Discounted") <span>(@Model.PromoCount)</span></a>
+        </nav>
+
+        <div class="invoice-meta-row">
+            <nav class="invoice-date-chips" aria-label="@T("Lọc nhanh thời gian", "Quick date range")">
+                <span class="invoice-date-chips__label">@Html.Icon("calendar", 14) @T("Hóa đơn gần đây:", "Recent:")</span>
+                <a class="invoice-chip invoice-chip--sm @(Model.RangeFilter == "" && Model.FromDate == "" && Model.ToDate == "" ? "is-active" : null)" href="@BuildUrl(range: "")">@T("Mọi thời gian", "All time")</a>
+                <a class="invoice-chip invoice-chip--sm @(Model.RangeFilter == "7d" ? "is-active" : null)" href="@BuildUrl(range: "7d")">@T("7 ngày", "7 days")</a>
+                <a class="invoice-chip invoice-chip--sm @(Model.RangeFilter == "15d" ? "is-active" : null)" href="@BuildUrl(range: "15d")">@T("15 ngày", "15 days")</a>
+                <a class="invoice-chip invoice-chip--sm @(Model.RangeFilter == "30d" ? "is-active" : null)" href="@BuildUrl(range: "30d")">@T("30 ngày", "30 days")</a>
+            </nav>
+
+            <div class="invoice-filter-summary">
+                <span>@T("Tổng của bộ lọc", "Filtered total") <strong class="invoice-filter-summary__amt">@Money.Vnd(Model.FilteredTotalAmount)</strong> (@Model.Count @T("hóa đơn", "invoices"))</span>
+                @if (Model.HasAnyFilter)
+                {
+                    <a href="@BuildUrl(clearAll: true)" class="av-btn av-btn--outline av-btn--sm">@T("Xóa lọc", "Clear")</a>
+                }
+                <a href="@ExportUrl()" class="av-btn av-btn--outline av-btn--sm invoice-export-btn" data-feedback-download>@Html.Icon("download", 14) @T("Xuất Excel", "Export CSV")</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="invoice-workspace">
+        @* MAIN FORM: Master Invoice List Table *@
+        <section class="av-card invoice-main" aria-labelledby="invoice-list-title">
+            <h2 id="invoice-list-title" class="av-sr-only">@T("Danh sách hóa đơn", "Invoice list")</h2>
+            @if (Model.Count == 0)
+            {
+                <div class="invoice-empty">
+                    @Html.Icon("scroll-text", 28)
+                    <p>@T("Không tìm thấy hóa đơn phù hợp với bộ lọc hiện tại.", "No invoices match the current filter.")</p>
+                    <a href="/quan-ly/hoa-don" class="av-btn av-btn--outline av-btn--sm">@T("Xem tất cả hóa đơn", "View all invoices")</a>
+                </div>
+            }
+            else
+            {
+                <div class="invoice-master-wrap" role="region" tabindex="0" aria-labelledby="invoice-list-title">
+                    <table class="invoice-master-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">@T("Mã hóa đơn", "Invoice")</th>
+                                <th scope="col">@T("Thời gian / Hành trình", "Time / Itinerary")</th>
+                                <th scope="col">@T("Loại vé", "Ticket class")</th>
+                                <th scope="col" class="is-num">@T("Số tiền", "Amount")</th>
+                                <th scope="col">@T("Trạng thái", "Status")</th>
+                                <th scope="col" class="invoice-master-table__act"><span class="av-sr-only">@T("Xem", "View")</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        @foreach (var row in Model.Rows)
+                        {
+                            var active = row.Reference == Model.Selected?.Booking.MaDatVe;
+                            var rowHref = BuildUrl(page: Model.Page, ma: row.Reference) + "#invoice-selection";
+                            var bookedVn = FlightMapping.ToVietnamTime(row.BookedAt);
+                            var firstFlight = row.Flights.FirstOrDefault();
+                            var isBizRow = row.TicketClassSummary.Contains("Thương gia", StringComparison.OrdinalIgnoreCase)
+                                || row.TicketClassSummary.Contains("Business", StringComparison.OrdinalIgnoreCase);
+                            <tr class="invoice-master-row @(active ? "is-active" : null)">
+                                <td>
+                                    <a class="invoice-code-link" href="@rowHref" aria-current="@(active ? "true" : null)">HD-@row.Reference</a>
+                                    <small class="invoice-sub-line">@row.Customer</small>
+                                </td>
+                                <td>
+                                    <span class="invoice-time-line">@bookedVn.ToString("dd/MM/yyyy · HH:mm")</span>
+                                    <small class="invoice-sub-line">
+                                        @if (firstFlight is not null)
+                                        {
+                                            <text>@firstFlight.Number · @firstFlight.Origin → @firstFlight.Destination</text>
+                                            if (row.Flights.Count > 1) { <text> (+@(row.Flights.Count - 1))</text> }
+                                        }
+                                        else
+                                        {
+                                            @row.PaymentMethodLabel
+                                        }
+                                    </small>
+                                </td>
+                                <td>
+                                    <span class="invoice-cabin-badge @(isBizRow ? "is-business" : "is-economy")">@row.TicketClassSummary</span>
+                                    <small class="invoice-sub-line">@row.TicketCount @T("vé", "tickets")</small>
+                                </td>
+                                <td class="is-num">
+                                    <strong class="invoice-amount-cell">@(row.Currency == "VND" ? Money.Vnd(row.Total) : $"{row.Total:N2} {row.Currency}")</strong>
+                                    @if (row.Discount > 0)
+                                    {
+                                        <small class="invoice-discount-tag">@T("Giảm", "Off") @Money.Vnd(row.Discount)</small>
+                                    }
+                                    else
+                                    {
+                                        <small class="invoice-sub-line">@row.PaymentMethodLabel</small>
+                                    }
+                                </td>
+                                <td>
+                                    <span class="invoice-status-pill is-@row.StatusTone">@row.StatusText</span>
+                                </td>
+                                <td class="invoice-master-table__act">
+                                    <a class="invoice-open-btn" href="@rowHref" title="@T("Xem chi tiết hóa đơn", "View invoice detail")" aria-label="@T("Xem hóa đơn", "View invoice") HD-@row.Reference">
+                                        @Html.Icon("scroll-text", 15)
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+
+                @if (Model.Pages > 1)
+                {
+                    var startPage = Math.Max(1, Model.Page - 2);
+                    var endPage = Math.Min(Model.Pages, startPage + 4);
+                    startPage = Math.Max(1, endPage - 4);
+                    <nav class="invoice-pages" aria-label="@T("Phân trang hóa đơn", "Invoice pagination")">
+                        <a class="invoice-page-btn @(Model.Page <= 1 ? "is-disabled" : null)"
+                           href="@(Model.Page > 1 ? BuildUrl(page: Model.Page - 1) : "#")" aria-label="@T("Trang trước", "Previous")">&lsaquo;</a>
+                        @if (startPage > 1)
+                        {
+                            <a class="invoice-page-btn" href="@BuildUrl(page: 1)">1</a>
+                            @if (startPage > 2) { <span class="invoice-page-dots">…</span> }
+                        }
+                        @for (var p = startPage; p <= endPage; p++)
+                        {
+                            <a class="invoice-page-btn @(p == Model.Page ? "is-current" : null)"
+                               href="@BuildUrl(page: p)" aria-current="@(p == Model.Page ? "page" : null)">@p</a>
+                        }
+                        @if (endPage < Model.Pages)
+                        {
+                            @if (endPage < Model.Pages - 1) { <span class="invoice-page-dots">…</span> }
+                            <a class="invoice-page-btn" href="@BuildUrl(page: Model.Pages)">@Model.Pages</a>
+                        }
+                        <a class="invoice-page-btn @(Model.Page >= Model.Pages ? "is-disabled" : null)"
+                           href="@(Model.Page < Model.Pages ? BuildUrl(page: Model.Page + 1) : "#")" aria-label="@T("Trang sau", "Next")">&rsaquo;</a>
+                    </nav>
+                }
+            }
+        </section>
+
+        @* SUBFORM: Selected Invoice Detail Panel *@
+        @if (Model.Selected is { } detail)
+        {
+            <partial name="_InvoiceDetail" model="detail" />
+        }
+    </div>
+</div>

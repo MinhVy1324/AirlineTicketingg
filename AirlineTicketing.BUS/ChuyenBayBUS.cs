@@ -211,7 +211,7 @@ public sealed class ChuyenBayBUS(
             MayBayId = dto.MayBayId,
             HangHangKhongId = hangHangKhong.Id,
             GioKhoiHanh = gioDi,
-            GioHaCanh = gioDen,
+            GioHaCanh = gioDen,  
             GiaCoBan = dto.GiaCoBan,
             TrangThai = ParseTrangThai(dto.TrangThai)
         }, cancellationToken);
